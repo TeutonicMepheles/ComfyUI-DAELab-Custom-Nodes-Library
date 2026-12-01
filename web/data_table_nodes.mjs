@@ -13,7 +13,7 @@ import {isColumnPrompt,effectivePrompt} from './table_prompt_template.mjs?v=2026
 import {installContentPresentation} from './table_context_menu.mjs?v=20261023-h3-size-r3';
 import {createTablePanelViews} from './table_panel_views.mjs';
 import {tableTheme,tableHistory} from './table_controls.mjs?v=20261023-h3-size-r3';
-import {createWorkbench,showExistingPanel} from './table_workbench.mjs?v=20261023-h3-size-r3';
+import {createWorkbench} from './table_workbench.mjs?v=20261023-h3-size-r3';
 import {workbenchTheme} from './table_workbench_theme.mjs?v=20261017-remove-validation-line';
 import {storyboardTaskState,selectedTaskSummary} from './storyboard_task_state.mjs?v=20261023-h3-size-r3';
 import {app} from '/scripts/app.js';
@@ -67,15 +67,6 @@ function mappingDialog(node,editor){
  if(table.meta.prompt_mode==='reviewed')d.append(button(isGeneric(node)?'关闭生成配置':'恢复旧模式',()=>{if(!window.confirm('保留解析结果，切换生成模式？可撤销。'))return;editor.change(t=>{delete t.meta.prompt_mode;});d.remove();}));
 }
 
-function videoNode(node){
- const graph=node.graph;let batch=graph._nodes.find(n=>n.type==='DAELAB.LibTV.StoryboardBatch'&&n.inputs?.some(i=>i.name==='storyboard_json'&&graph.links[i.link]?.origin_id===node.id));
- if(!batch){batch=LiteGraph.createNode('DAELAB.LibTV.StoryboardBatch');if(!batch){notify('请重启 ComfyUI，加载 LibTV 批量节点','error');return;}batch.pos=[node.pos[0]+node.size[0]+70,node.pos[1]];graph.add(batch);node.connect(0,batch,batch.inputs.findIndex(i=>i.name==='storyboard_json'));setWidget(batch,'request_id',`batch-${crypto.randomUUID()}`);}
- graph.extra||={};const linear=graph.extra.linearData||={inputs:[],outputs:[]};linear.inputs||=[];linear.outputs||=[];
- for(const [id,name] of [[node.id,panelName(node)],[batch.id,'daelab_libtv_panel']])if(!linear.inputs.some(i=>String(i[0])===String(id)&&i[1]===name))linear.inputs.push([id,name]);
- if(!linear.outputs.some(id=>String(id)===String(batch.id)))linear.outputs.push(batch.id);
- graph.events?.dispatchEvent(new Event('configured'));return batch;
-}
-
 function createPanel(node){
  studioTheme();workbenchTheme();tableTheme();const root=document.createElement('div');root.className='dae-ui dae-table-panel daelab-storyboard-panel';
  const heading=document.createElement('header');heading.className='studio-heading';const title=document.createElement('div');const name=document.createElement('strong');name.textContent=isGeneric(node)?'多维表格':'分镜表';title.append(name);heading.append(title);
@@ -118,27 +109,13 @@ function createPanel(node){
  if(node.type==='DAELAB.StoryboardImport')settings.append(button('添加逐行生成设置',()=>{editor.change(addGenerationFields);settings.open=false;notify('生成秒数和生成方式留空时沿用视频面板。首尾帧按参考素材顺序：第一张首帧，第二张尾帧。');}),run);else settings.append(run);
  if(isGeneric(node))settings.append(button('添加逐行生成设置',()=>{editor.change(addGenerationFields);settings.open=false;}));
  editor.toolbar.append(settings);
- let closeGeneration=null;
- const generate=button('生成视频…',async()=>{
-  syncDefaults();
-  const check=selectedTaskSummary(node.__dataTable);if(!check.selected){notify('请先勾选记录');return;}
-  if(check.invalid){notify(`${check.invalid} 条记录待补充，请先检查标记的单元格`);show(false);editor.focusCell(check.issues[0].record,check.issues[0].field);return;}
-  const batch=videoNode(node);if(!batch)return;
-  // A newly created DOM widget is mounted by Comfy after this click returns.
-  for(let i=0;i<30&&!batch.__libtvPanel?.root?.isConnected;i++)await new Promise(resolve=>requestAnimationFrame(resolve));
-  if(!node.graph||!batch.graph)return;
-  closeGeneration?.();closeGeneration=showExistingPanel(batch,batch.__libtvPanel?.root,'生成设置与队列');
-  if(!closeGeneration)notify('生成面板尚未就绪，请再点一次生成选中项','warn');
- },true);
- if(node.type==='DAELAB.StoryboardImport'||isGeneric(node))tools.append(generate);
  const mapping=button('配置字段映射',()=>mappingDialog(node,editor));editor.toolbar.prepend(mapping,button('编辑整列模板',()=>{let id=promptField(node.__dataTable);if(!node.__dataTable.fields.some(f=>f.id===id))editor.change(t=>{const f=addField(t,{name:'最终提示词',type:'json',presentation:'prompt',width:360});id=f.id;t.meta.prompt_config||={};t.meta.prompt_config.bindings||={};t.meta.prompt_config.bindings.final_prompt=id;});promptUI.editTemplate(id);}));
- settings.append(button('视频设置',async()=>{const batch=videoNode(node);if(!batch)return;for(let i=0;i<30&&!batch.__libtvPanel?.root?.isConnected;i++)await new Promise(requestAnimationFrame);closeGeneration?.();closeGeneration=showExistingPanel(batch,batch.__libtvPanel?.root,'生成设置与队列');syncDefaults();}));
  const status=document.createElement('div');status.className='table-task-summary';status.setAttribute('role','status');
- updateSummary=()=>{const selected=node.__dataTable.records.filter(r=>r.selected).length;tools.hidden=!selected;parseButton.textContent=`解析选中行 (${selected})`;mapping.textContent=node.__dataTable.meta.prompt_config?'字段映射':'配置字段映射';const configured=Boolean(node.__dataTable.meta.prompt_config||node.__dataTable.meta.storyboard);parseButton.disabled=!selected||!configured;generate.disabled=!selected||!configured;if(isGeneric(node)&&!node.__dataTable.meta.prompt_config){status.textContent=`共 ${node.__dataTable.records.length} 条记录 · 请先点击“配置字段映射”，再解析选中行`;return;}const state=selectedTaskSummary(node.__dataTable);status.replaceChildren(document.createTextNode(`已选 ${state.selected} 条 · ${state.ready} 条可生成 · ${state.invalid} 条待补充${state.active?' · '+state.active+' 条处理中':''}${state.complete?' · '+state.complete+' 条已完成':''}`));status.dataset.invalid=String(state.invalid>0);if(state.invalid)status.append(button('定位问题',()=>{show(false);editor.focusCell(state.issues[0].record,state.issues[0].field);}));generate.disabled=!state.selected;generate.dataset.primary=String(state.ready>0&&!state.invalid);parseButton.dataset.primary=String(!state.ready||Boolean(state.invalid));};
+ updateSummary=()=>{const selected=node.__dataTable.records.filter(r=>r.selected).length;tools.hidden=!selected;parseButton.textContent=`解析选中行 (${selected})`;mapping.textContent=node.__dataTable.meta.prompt_config?'字段映射':'配置字段映射';const configured=Boolean(node.__dataTable.meta.prompt_config||node.__dataTable.meta.storyboard);parseButton.disabled=!selected||!configured;if(isGeneric(node)&&!node.__dataTable.meta.prompt_config){status.textContent=`共 ${node.__dataTable.records.length} 条记录 · 请先点击“配置字段映射”，再解析选中行`;return;}const state=selectedTaskSummary(node.__dataTable);status.replaceChildren(document.createTextNode(`已选 ${state.selected} 条 · ${state.ready} 条可生成 · ${state.invalid} 条待补充${state.active?' · '+state.active+' 条处理中':''}${state.complete?' · '+state.complete+' 条已完成':''}`));status.dataset.invalid=String(state.invalid>0);if(state.invalid)status.append(button('定位问题',()=>{show(false);editor.focusCell(state.issues[0].record,state.issues[0].field);}));parseButton.dataset.primary=String(!state.ready||Boolean(state.invalid));};
 
  const style=widget(node,'main_prompt');if(style){const input=document.createElement('input');input.setAttribute('aria-label','全局风格');input.placeholder='全局画面风格';input.value=style.value||'';input.oninput=()=>setWidget(node,'main_prompt',input.value);editor.toolbar.append(input);}
  editor.toolbar.prepend(tabs);heading.append(editor.toolbar);root.append(editor.root,groups.root,status,feedback);editor.selectionActions.append(...tools.children);tools.remove();tools=editor.selectionActions;updateSource();updateSummary();
- const workbench=createWorkbench(node,root,{title:isGeneric(node)?'多维表格工作台':'分镜工作台',onResize:()=>fit(node),onClose:()=>{closeGeneration?.();promptUI.close();editor.closeDialogs();}});tabs.append(workbench.trigger);
+ const workbench=createWorkbench(node,root,{title:isGeneric(node)?'多维表格工作台':'分镜工作台',onResize:()=>fit(node),onClose:()=>{promptUI.close();editor.closeDialogs();}});tabs.append(workbench.trigger);
  for(const e of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick','wheel','keydown','drop'])root.addEventListener(e,event=>{if(e==='wheel'&&event.ctrlKey||e==='pointerdown'&&event.button===1||e==='mousedown'&&event.button===1)return;stopCanvasPropagation(event);});
  node.__storyboardResultUI=()=>{
   const report=linkedReport(node);if(!report)return;
@@ -161,7 +138,7 @@ function createPanel(node){
    root.removeAttribute('data-source-error');
   }catch(error){root.dataset.sourceError=error.message;}
  },500):null;
- editor.render();return {tasks:()=>[...optimization.tasks(),...(generationUI?.tasks()||[]),...promptUI.tasks()],root:workbench.host,editor,height:workbench.height,close:()=>{optimization.pause();generationUI?.invalidate();presentation?.close();promptUI.invalidate();promptUI.close();closeGeneration?.();editor.closeDialogs();workbench.close();},render:()=>{optimization.observe();workbench.restoreHeight();promptUI.observe();editor.render();groups.render();updateSource();updateSummary();},destroy:()=>{sourceDisposed=true;clearInterval(sourceTimer);optimization.destroy();generationUI?.destroy();presentation?.destroy();promptUI.destroy();delete node.__promptUI;delete node.__syncPromptDefaults;closeGeneration?.();workbench.destroy();editor.destroy();}};
+ editor.render();return {tasks:()=>[...optimization.tasks(),...(generationUI?.tasks()||[]),...promptUI.tasks()],root:workbench.host,editor,height:workbench.height,close:()=>{optimization.pause();generationUI?.invalidate();presentation?.close();promptUI.invalidate();promptUI.close();editor.closeDialogs();workbench.close();},render:()=>{optimization.observe();workbench.restoreHeight();promptUI.observe();editor.render();groups.render();updateSource();updateSummary();},destroy:()=>{sourceDisposed=true;clearInterval(sourceTimer);optimization.destroy();generationUI?.destroy();presentation?.destroy();promptUI.destroy();delete node.__promptUI;delete node.__syncPromptDefaults;workbench.destroy();editor.destroy();}};
 }
 
 function install(node){

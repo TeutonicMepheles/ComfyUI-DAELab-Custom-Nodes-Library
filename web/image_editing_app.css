@@ -324,3 +324,13 @@
 .cnl-edit-result-collection button:disabled { opacity:.48; cursor:default; }
 .cnl-edit-result-collection button[data-missing=true] img { color:var(--badge-muted); font-size:12px; }
 .cnl-image-editing > .cnl-edit-local-output .cnl-edit-result-preview { max-height:55vh; }
+
+.cnl-edit-color-reference[data-color-reference-active] {
+  position:sticky;
+  top:var(--cnl-edit-reference-top, 0px);
+  z-index:11;
+}
+
+.cnl-edit-output[data-color-reference-active] .cnl-edit-result-collection {
+  opacity:.45;
+}

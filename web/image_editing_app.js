@@ -7,7 +7,7 @@ import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1'
 import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-1';
 import { applyCompactGroupSelection, bindCompactGroupSelection, createCompactColorControl, createCompactThresholdControl } from './compact_color_group_controls.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
-import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261127-card-proportions';
+import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';
 import { captureGenerationHistory, generationLoadIdentity } from './generation_ui_model.mjs';
 import { accessModelReason, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
@@ -281,11 +281,24 @@ function mount(graph, root, stage, marker) {
     let mode;
     if (cutout) mode = toggleRow(section(null),'抠图方式',[['rmbg','主体物抠图'],['sam','识别物体抠图']],()=>state.mode,value=>{state.mode=value;displayId=null;},true);
     const inputBlock = section(null);
+    if (!cutout) inputBlock.classList.add('cnl-edit-color-reference');
     const basePreview = element('div',inputBlock,null,'cnl-edit-base-preview');
     const baseUpload = makeUpload(basePreview,'上传底图',value=>setBase(value),onError,events,basePreview);
     baseUpload.filename.hidden = true;
     const canvas = element('canvas',basePreview);
     canvas.setAttribute('aria-label','底图和位置预览');
+    const colorReferenceEmpty = cutout ? null : element('p',basePreview,'底图不可用，上传图片后可取色。','cnl-edit-hint');
+    if (colorReferenceEmpty) {
+        colorReferenceEmpty.hidden = true;
+        const stageTabs = root.querySelector('.cnl-image-stage-tabs,[data-daelab-app-layout-owned="tabs"]');
+        if (stageTabs) {
+            const observer = new ResizeObserver(() => {
+                inputBlock.style.setProperty('--cnl-edit-reference-top', stageTabs.offsetHeight + 'px');
+            });
+            observer.observe(stageTabs);
+            signal.addEventListener('abort', () => observer.disconnect(), {once:true});
+        }
+    }
     const selection = element('div',inputBlock,null,'cnl-edit-selection');
     const nativeResults = () => {
         const saved = marker.kind==='exhibition' ? marker.buildResults ?? [] : [];
@@ -372,6 +385,7 @@ function mount(graph, root, stage, marker) {
     let colorRows = [];
     const colorPicker = cutout ? null : attachBadgeColorPicker(colorList,canvas,null,null,()=>active() && !panel.hidden && !colorTools.hidden,{
         canPickFromImage:()=>Boolean(source),
+        reference: inputBlock,
         pickFromImage(input) {
             const index = colorRows.findIndex(row=>row.picker===input);
             if (index < 0) return;
@@ -381,6 +395,33 @@ function mount(graph, root, stage, marker) {
             canvas.scrollIntoView({block:'nearest'});
         },
     });
+
+    function syncColorReference() {
+        if (!colorPicker) return;
+        const picking = !panel.hidden && !colorTools.hidden && (
+            tool === 'sample' || colorList.hasAttribute('data-badge-color-picking') ||
+            colorList.contains(document.activeElement) && document.activeElement.hasAttribute('data-daelab-color-control-trigger')
+        );
+        const expanded = picking && Boolean(source);
+        inputBlock.toggleAttribute('data-color-reference-active', expanded);
+        outputPane.toggleAttribute('data-color-reference-active', expanded);
+        colorReferenceEmpty.hidden = !picking || Boolean(source);
+        return expanded;
+    }
+
+    if (colorPicker) {
+        const pickerObserver = new MutationObserver(render);
+        pickerObserver.observe(colorList, {attributes:true, attributeFilter:['data-badge-color-picking']});
+        signal.addEventListener('abort', () => pickerObserver.disconnect(), {once:true});
+        colorList.addEventListener('focusin', render, {signal});
+        colorList.addEventListener('focusout', () => queueMicrotask(render), {signal});
+        document.addEventListener('pointerdown', event => {
+            if (tool === 'sample' && !basePreview.contains(event.target) && !colorList.contains(event.target)) setSampling(false);
+        }, {signal, capture:true});
+        document.addEventListener('focusin', event => {
+            if (tool === 'sample' && !basePreview.contains(event.target) && !colorList.contains(event.target)) setSampling(false);
+        }, {signal});
+    }
 
     function createColorRow(group,index) {
         const card = element('div',null,null,'cnl-edit-color-card');
@@ -665,7 +706,10 @@ function mount(graph, root, stage, marker) {
         }
         if(editTabs)for(const [value,control] of editTabs.buttons)control.hidden=!EDIT_MODES[item.position].includes(value);
         colorTools.hidden = !colorMode;
-        if (!enabled || !colorMode) colorPicker?.close();
+        if (!enabled || !colorMode) {
+            colorPicker?.close();
+            if (tool === 'sample') tool = '';
+        }
         if (colorMode) {
             if (colorRows.length!==item.colors.length || colorRows.some((row,index)=>row.group!==item.colors[index])) {
                 colorRows=item.colors.map(createColorRow);
@@ -728,7 +772,9 @@ function mount(graph, root, stage, marker) {
             for(const tile of materialGrid.children)tile.setAttribute('aria-pressed',String(tile.dataset.value===item.material));
         }
         const editTool = annotation ? 'annotation' : tool || (polygon ? 'polygon' : 'none');
-        editor.setView(item,cutout ? sam?'sam':'preview' : previewingMask?'mask-preview':editTool,Number(size.value)/1000);
+        const referenceActive = syncColorReference();
+        const viewTool = cutout ? sam?'sam':'preview' : referenceActive && tool !== 'sample' ? 'preview' : previewingMask?'mask-preview':editTool;
+        editor.setView(item,viewTool,Number(size.value)/1000);
         const accessError = editReason();
         run.disabled=!enabled || !source || session.busy || Boolean(accessError) || cutout && (sam ? checkpoint!==true : !schema.includes(state.model) || !modelReady);
         run.textContent=session.busy?'正在处理…':cutout?'抠图':'开始修改';
@@ -826,7 +872,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-edit-output,.cnl-edit-color-popup {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261127-polygon-tool-divider',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261201-sticky-color-reference',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=20261119-reference-controls',import.meta.url).href;
         const font=element('link',document.head);

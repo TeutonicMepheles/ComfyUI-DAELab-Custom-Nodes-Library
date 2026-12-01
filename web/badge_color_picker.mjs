@@ -20,7 +20,7 @@ function selectionRGB(hue, saturation, value) {
     return primaries[Math.floor(sector)%6].map(channel=>Math.round(255*value*(1-saturation+channel*saturation)));
 }
 // In-page picker avoids depending on the embedded browser's native color popup.
-export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live, {pickFromImage, canPickFromImage} = {}) {
+export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live, {pickFromImage, canPickFromImage, reference} = {}) {
     let target=null, sampling=false;
     const loupe = sample && attachImageColorLoupe(canvas,event=>{
         if (!sampling || !live()) return null;
@@ -145,8 +145,8 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         showPoint();
     }
     function close(restoreFocus = false) {
+        root.removeAttribute('data-badge-color-picking');
         if (sample) {
-            root.removeAttribute('data-badge-color-picking');
             loupe.hide();
             canvas.style.cursor = '';
         }
@@ -177,8 +177,8 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         if (!input || !root.contains(input) || input.disabled || !live()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        root.setAttribute('data-badge-color-picking', '');
         if (sample) {
-            root.setAttribute('data-badge-color-picking', '');
             prepareSource();
             canvas.style.cursor = '';
         }
@@ -201,7 +201,14 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         const above = anchor.top - popup.height - gap;
         const top = below + popup.height <= innerHeight - margin ? below :
             above >= margin ? above : innerHeight - popup.height - margin;
-        panel.style.left = Math.max(margin, Math.min(anchor.left, innerWidth - popup.width - margin)) + 'px';
+        const referenceRect = reference?.getBoundingClientRect();
+        let left = anchor.left;
+        if (referenceRect?.left >= popup.width + 2 * margin) {
+            left = referenceRect.left - popup.width - margin;
+        } else if (referenceRect && innerWidth - referenceRect.right >= popup.width + 2 * margin) {
+            left = referenceRect.right + margin;
+        }
+        panel.style.left = Math.max(margin, Math.min(left, innerWidth - popup.width - margin)) + 'px';
         panel.style.top = Math.max(margin, Math.min(top, innerHeight - popup.height - margin)) + 'px';
         format?.focus({preventScroll:true});
     }
@@ -261,6 +268,11 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
     const outside = event => {
         if (target && event.target !== target && !panel.contains(event.target)) close();
     };
-    if (!sample) document.addEventListener('pointerdown',outside,true);
+    if (!sample) {
+        document.addEventListener('pointerdown',outside,true);
+        panel.addEventListener('focusout', event => {
+            if (event.relatedTarget && event.relatedTarget !== target && !panel.contains(event.relatedTarget)) close();
+        });
+    }
     return {close,dispose(){close();loupe?.dispose();panel.remove();root.removeEventListener('click',open,true);canvas.removeEventListener('click',pick,true);window.removeEventListener('keydown', key, true);document.removeEventListener('pointerdown',outside,true);}};
 }

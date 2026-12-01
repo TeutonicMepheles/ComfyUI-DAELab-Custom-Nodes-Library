@@ -1,2 +1,2 @@
-import {registerTableNodes} from "./data_table_nodes.mjs?v=20261023-h3-size-r3";
+import {registerTableNodes} from "./data_table_nodes.mjs?v=20261201-hide-retired-libtv";
 registerTableNodes();

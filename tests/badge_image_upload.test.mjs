@@ -7,6 +7,10 @@ import { localTargets87, setExistingTarget87, selectLocalSource87 } from '../web
 
 // Exercise the adapter's actual handlers with controlled network completion order.
 const source = readFileSync(new URL('../web/badge_build_prototype.js', import.meta.url), 'utf8');
+const saveReferenceImage = source.slice(
+    source.indexOf('    function saveReferenceImage('),
+    source.indexOf('    const hierarchy ='),
+);
 const handlers = source.slice(source.indexOf('    const imageSelections ='), source.indexOf('    file.onchange'));
 function fixture(badge87 = false) {
     const widget = { name: 'image', value: 'initial.png', options: { values: [] } };
@@ -15,7 +19,9 @@ function fixture(badge87 = false) {
     let live = true, currentNode = target, changes = 0;
     const create = new Function('uploadBadgeImage', 'imageWidget', 'sourceNode', 'node', 'live', 'selectionKey',
         'uploadButton', 'status', 'file', 'state', 'update', 'graph', 'api', 'local', 'segmented', 'localTargets87', 'setExistingTarget87', 'getPrototypeSession', 'badgeText',
-        `${handlers}; return { upload, setImage };`);
+        `${saveReferenceImage}
+${handlers}
+return { upload, setImage };`);
     const api = { fetchApi: () => new Promise((resolve, reject) => requests.push({
         complete: name => resolve({ ok: true, json: async () => ({ name }) }), reject,
     })) };

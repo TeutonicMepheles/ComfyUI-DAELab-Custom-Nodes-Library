@@ -1120,9 +1120,12 @@ async function checkResultGallery(page, source, badge) {
         return { filename, subfolder: 'ui-lint', type: 'output' };
     };
     const build = fake('build'), edit = fake('edit');
+    const buildVariants = Array.from({ length: 10 }, (_, index) => fake('build-' + (index + 2)));
     const cutout = badge ? null : fake('cutout');
     const camera = badge ? null : fake('camera');
-    marker.buildResults = [build];
+    marker.buildResults = [build, ...buildVariants];
+    const badgeTargets = data.extra.daelabBadgePrototypeV1?.localTargets;
+    if (badgeTargets) badgeTargets.results = [];
     marker.workspaces = {
         local: { base: null, drafts: {}, history: [{ id: 'edit', image: edit }] },
         ...(cutout && { cutout: { base: null, drafts: {}, history: [{ id: 'cutout', image: cutout, mode: 'rmbg' }],
@@ -1134,8 +1137,11 @@ async function checkResultGallery(page, source, badge) {
     const root = page.getByTestId('linear-widgets');
     const left = page.getByTestId('linear-center-panel').getByRole('region', { name: '生成结果' });
     const preview = left.locator('.cnl-app-result-frame img');
-    const titles = await left.getByRole('heading', { level: 3 }).allTextContents();
-    assert.deepEqual(titles, badge ? ['效果图生成', '局部修改'] : ['效果图生成', '局部修改', '元素抠图', '转视角']);
+    const caption = left.locator('.cnl-app-result-caption');
+    const library = left.locator('.cnl-app-result-library');
+    const buildStrip = left.getByRole('group', { name: '效果图', exact: true }).locator('.cnl-app-result-strip');
+    const titles = await left.locator('.cnl-app-result-group-label').allTextContents();
+    assert.deepEqual(titles, badge ? ['效果图', '局部修改图'] : ['效果图', '局部修改图', '抠图结果', '转视角结果']);
     const select = async image => {
         await button(left, '查看 ' + image.filename).click();
         await visible(preview.and(left.getByAltText(image.filename, { exact: true })));
@@ -1145,15 +1151,60 @@ async function checkResultGallery(page, source, badge) {
         const [results, inputs] = await Promise.all([left.boundingBox(), sidebar.boundingBox()]);
         assert.ok(results.x + results.width <= inputs.x + 1 && results.height > 0, 'Results must stay in the left panel.');
         assert.equal(await sidebar.locator('.cnl-app-results').count(), 0);
-        assert.ok(await left.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+        assert.ok(await left.evaluate(element => element.scrollWidth <= element.clientWidth + 1 &&
+            element.scrollHeight <= element.clientHeight + 1));
+        const gallery = await library.boundingBox();
+        assert.ok(Math.abs(gallery.y + gallery.height - results.y - results.height) <= 1,
+            'The result rows must stay at the bottom of the left panel.');
+        assert.ok(await library.evaluate(element => {
+            const rows = [...element.children];
+            return rows.every((row, index) => {
+                const tile = row.querySelector('button img').getBoundingClientRect();
+                const prev = rows[index - 1];
+                return tile.width === 40 && tile.height === 40 &&
+                    (!prev || prev.getBoundingClientRect().bottom <= row.getBoundingClientRect().top + 1);
+            });
+        }), 'Each category must occupy its own row with 40 px thumbnails.');
     };
     const reference = badge ? root.locator('.badge-base-reference-frame') : root.locator('.cnl-expo-reference-frame').first();
     await checkLeft();
     await select(edit);
+    assert.match(await caption.textContent(), /320 × 200 \| 局部修改图 · .*edit\.png$/);
     await preview.dragTo(reference);
     await visible(reference.locator('img[src*="' + edit.filename + '"]'));
     await page.setViewportSize({ width: 960, height: 720 });
     await checkLeft();
+    assert.ok(await buildStrip.evaluate(element => element.scrollWidth > element.clientWidth));
+    await buildStrip.hover();
+    await page.mouse.wheel(0, 260);
+    await page.waitForFunction(() => document.querySelector('[data-stage="build"].cnl-app-result-group .cnl-app-result-strip').scrollLeft > 0);
+    const editStrip = left.getByRole('group', { name: '局部修改图' }).locator('.cnl-app-result-strip');
+    assert.equal(await editStrip.evaluate(element => element.scrollLeft), 0);
+    const editButton = button(left, '查看 ' + edit.filename);
+    await editButton.press('ArrowLeft');
+    assert.equal(await editButton.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await button(left, '查看 ' + build.filename).getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await button(left, '查看 ' + buildVariants[0].filename).getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await editButton.getAttribute('aria-pressed'), 'true');
+    assert.ok(await editButton.evaluate(element => element === document.activeElement &&
+        getComputedStyle(element).outlineStyle === 'dashed'));
+    const handle = left.getByRole('separator', { name: '调整结果预览高度' });
+    const defaultHeight = Number(await handle.getAttribute('aria-valuenow'));
+    await handle.press('ArrowUp');
+    assert.ok(Number(await handle.getAttribute('aria-valuenow')) < defaultHeight);
+    await handle.dblclick();
+    assert.equal(Number(await handle.getAttribute('aria-valuenow')), defaultHeight);
+    if (!badge) {
+        await page.setViewportSize({ width: 960, height: 480 });
+        await checkLeft();
+        assert.ok(await library.evaluate(element => element.scrollHeight > element.clientHeight));
+        await select(camera);
+        assert.ok((await preview.boundingBox()).height >= 96);
+        await page.setViewportSize({ width: 960, height: 720 });
+    }
 
     await stage(page, '局部修改').click();
     await checkLeft();
@@ -1201,7 +1252,7 @@ async function checkResultGallery(page, source, badge) {
         await visible(root.locator('.cnl-expo-camera .cnl-expo-reference-frame img[src*="' + build.filename + '"]'));
         await stage(page, '效果图生成').click();
     }
-    console.log('PASS ' + (badge ? '徽章' : '展厅') + '：左侧结果分组、跨页拖放替换和工作流重载。');
+    console.log('PASS ' + (badge ? '徽章' : '展厅') + '：结果分行、独立滚动、键盘切换、拖放替换和工作流重载。');
 }
 
 async function lint() {

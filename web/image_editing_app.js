@@ -2,7 +2,7 @@ import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
 import { getRootGraphSafely, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
-import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs';
+import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs?v=20261202-result-label';
 import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261119-build-menu';
 import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
 import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-1';
@@ -879,9 +879,9 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261202-app-results',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261202-result-rows',import.meta.url).href;
         const typography = element('link',document.head);
-        typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=20261202-app-results',import.meta.url).href;
+        typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=20261202-result-filmstrip',import.meta.url).href;
         const font=element('link',document.head);
         font.rel='stylesheet';font.href=new URL('./vendor/generation-ui-shared/creative_theme.css',import.meta.url).href;
 

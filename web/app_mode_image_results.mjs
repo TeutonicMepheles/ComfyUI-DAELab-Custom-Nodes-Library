@@ -22,11 +22,11 @@ export function appResultGroups(graph, cameraNodeId) {
         return Array.isArray(records) ? records.map(record => record?.image) : [];
     };
     const groups = [
-        { stage: 'build', title: '效果图生成', images: mergeResultImages(marker.buildResults,
+        { stage: 'build', title: '效果图', images: mergeResultImages(marker.buildResults,
             badge ? graph.extra.daelabBadgePrototypeV1?.localTargets?.results : nativeImages(graph.getNodeById(1067))) },
-        { stage: 'local', title: '局部修改', images: mergeResultImages(history('local'), marker.badgeLocalResults) },
-        { stage: 'cutout', title: '元素抠图', images: mergeResultImages(history('cutout')) },
-        { stage: 'camera', title: '转视角', images: mergeResultImages(marker.cameraResults,
+        { stage: 'local', title: '局部修改图', images: mergeResultImages(history('local'), marker.badgeLocalResults) },
+        { stage: 'cutout', title: '抠图结果', images: mergeResultImages(history('cutout')) },
+        { stage: 'camera', title: '转视角结果', images: mergeResultImages(marker.cameraResults,
             cameraNodeId ? nativeImages(graph.getNodeById(cameraNodeId)) : []) },
         { stage: 'studio', title: '徽章工作室', images: mergeResultImages(marker.studioResults) },
     ];
@@ -58,26 +58,28 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
     const panel = element('section', host, 'cnl-app-results');
     panel.setAttribute('aria-label', '生成结果');
     host.setAttribute('data-cnl-app-results', '');
-    element('h2', panel, '', '生成结果');
-    const empty = element('p', panel, 'cnl-edit-hint', '生成的图片会显示在这里。');
+    const empty = element('p', panel, 'cnl-app-result-empty', '暂无生成结果');
     const previewArea = element('div', panel, 'cnl-app-result-preview');
     const frame = element('div', previewArea, 'cnl-app-result-frame');
-    const use = element('button', panel, 'cnl-app-result-use', '用作底图');
+    const footer = element('div', panel, 'cnl-app-result-footer');
+    const details = element('div', footer, 'cnl-app-result-details');
+    const caption = element('span', details, 'cnl-app-result-caption');
+    const use = element('button', details, 'cnl-app-result-use', '用作底图');
     use.type = 'button';
     use.hidden = true;
-    const library = element('div', panel, 'cnl-app-result-library');
+    const library = element('div', footer, 'cnl-app-result-library');
 
     let records = [], selected, orderSignature, pickedKey, onUse;
     let resize, resizeStage;
     let releases = [];
     const recordKey = (stage, image) => stage + ':' + imageKey(image);
-    const displayImage = (parent, record) => {
+    const displayImage = (parent, image) => {
         const img = element('img', parent);
-        img.src = imageURL(buildImageViewPath(record.image));
-        img.alt = record.image.filename;
+        img.src = imageURL(buildImageViewPath(image));
+        img.alt = image.filename;
         img.title = '拖到工作流的图片输入';
         img.draggable = true;
-        img.ondragstart = event => writeResultDrag(event, record.image, imageURL);
+        img.ondragstart = event => writeResultDrag(event, image, imageURL);
         img.addEventListener('error', () => { img.draggable = false; }, { once: true });
         return img;
     };
@@ -85,19 +87,53 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
         if (live() && selected && onUse) onUse(selected.image);
     };
     const releaseUse = bindCreativeButton(use);
+    library.addEventListener('wheel', event => {
+        if (event.ctrlKey || event.metaKey || event.deltaX || !event.deltaY) return;
+        const strip = event.target.closest('.cnl-app-result-strip');
+        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+        const previousLeft = strip.scrollLeft;
+        strip.scrollLeft += event.deltaY;
+        if (strip.scrollLeft !== previousLeft) event.preventDefault();
+    }, { passive: false });
+    library.onkeydown = event => {
+        const horizontal = { ArrowLeft: -1, ArrowRight: 1 }[event.key] ?? 0;
+        const vertical = { ArrowUp: 'previousElementSibling', ArrowDown: 'nextElementSibling' }[event.key];
+        const tile = event.target;
+        if ((!horizontal && !vertical) || !tile.matches('button[data-result-key]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const strip = tile.parentElement;
+        const column = Array.from(strip.children).indexOf(tile);
+        const nextStrip = vertical ? strip.parentElement[vertical]?.querySelector('.cnl-app-result-strip') : strip;
+        if (!nextStrip) return;
+        const next = nextStrip.children[vertical ? Math.min(column, nextStrip.children.length - 1) : column + horizontal];
+        next?.focus();
+        next?.click();
+    };
 
     function showSelection() {
         selected = records.find(record => record.key === pickedKey);
         empty.hidden = Boolean(selected);
         previewArea.hidden = !selected;
+        footer.hidden = !selected;
         use.hidden = !selected || !onUse;
         for (const tile of library.querySelectorAll('button[data-result-key]')) {
             tile.setAttribute('aria-pressed', String(tile.dataset.resultKey === pickedKey));
         }
         if (!selected || frame.dataset.resultKey === selected.key) return;
+        library.querySelector('button[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         frame.dataset.resultKey = selected.key;
         frame.replaceChildren();
-        const img = displayImage(frame, selected);
+        const { image, title } = selected;
+        const label = `${title} · ${image.filename}`;
+        caption.textContent = label;
+        caption.title = label;
+        const img = displayImage(frame, image);
+        img.addEventListener('load', () => {
+            if (img.parentElement !== frame) return;
+            img.style.setProperty('--cnl-result-aspect', img.naturalWidth / img.naturalHeight);
+            caption.textContent = `${img.naturalWidth} × ${img.naturalHeight} | ${label}`;
+        }, { once: true });
         use.disabled = false;
         if (selected.stage !== resizeStage) {
             resize?.dispose();
@@ -124,8 +160,8 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
             const imagesChanged = signature !== orderSignature;
             if (imagesChanged) {
                 const existed = new Set(records.map(record => record.key));
-                records = groups.flatMap(group => group.images.map(image =>
-                    ({ stage: group.stage, image, key: recordKey(group.stage, image) })));
+                records = groups.flatMap(({ stage, title, images }) => images.map(image =>
+                    ({ stage, title, image, key: recordKey(stage, image) })));
                 const latest = orderSignature && records.find(record => !existed.has(record.key));
                 if (latest || !records.some(record => record.key === pickedKey)) {
                     pickedKey = (latest || records.find(record => record.stage === activeStage) || records[0])?.key;
@@ -133,21 +169,29 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
                 orderSignature = signature;
                 releases.forEach(release => release());
                 releases = [];
+                const offsets = new Map(Array.from(library.children, group =>
+                    [group.dataset.stage, group.querySelector('.cnl-app-result-strip').scrollLeft]));
                 library.replaceChildren();
                 for (const { stage, title, images } of groups) {
-                    const group = element('section', library);
-                    element('h3', group, '', title);
-                    const grid = element('div', group, 'cnl-app-result-grid');
+                    const group = element('div', library, 'cnl-app-result-group');
+                    group.dataset.stage = stage;
+                    group.setAttribute('role', 'group');
+                    group.setAttribute('aria-label', title);
+                    const label = element('span', group, 'cnl-app-result-group-label', title);
+                    label.setAttribute('aria-hidden', 'true');
+                    const strip = element('div', group, 'cnl-app-result-strip');
                     for (const image of images) {
                         const key = recordKey(stage, image);
-                        const tile = element('button', grid);
+                        const tile = element('button', strip);
                         tile.type = 'button';
                         tile.dataset.resultKey = key;
                         tile.setAttribute('aria-label', '查看 ' + image.filename);
-                        displayImage(tile, { image });
+                        const thumbnail = displayImage(tile, image);
+                        thumbnail.loading = 'lazy';
                         tile.onclick = () => { pickedKey = key; showSelection(); };
                         releases.push(bindCreativeButton(tile));
                     }
+                    strip.scrollLeft = offsets.get(stage) ?? 0;
                 }
             }
             if (imagesChanged || useChanged) showSelection();

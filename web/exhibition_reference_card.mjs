@@ -7,7 +7,7 @@ import { bindCreativeButton } from './vendor/generation-ui-shared/creative_butto
 export function createReferenceImageCard({
     sourceNode, fold, live, imageURL, uploadImage, setImage,
     classPrefix = 'cnl-expo', title = '参考图配置', imageLabel = '空间原图',
-    allowDownload = true, allowDrop = true,
+    allowDownload = true, allowDrop = true, allowClear = false,
 }) {
     const card = document.createElement('section');
     card.className = `${classPrefix}-original`;
@@ -44,6 +44,8 @@ export function createReferenceImageCard({
         onUpload: () => file.click(), onDownload: allowDownload ? downloadImage : null,
     });
     const { browse, upload, filename, download } = toolbar;
+    const clear = allowClear ? button('移除', actions, () => selectImage('')) : null;
+    const releaseClear = clear ? bindCreativeButton(clear) : null;
     const frame = make('div', '', body);
     frame.className = `${classPrefix}-reference-frame`;
     const preview = make('img', '', frame);
@@ -129,6 +131,7 @@ export function createReferenceImageCard({
         browse.disabled = !available();
         if (!available() && gallery.dialog.open) gallery.dialog.close();
         const selection = normalizeImageSelection(widget()?.value);
+        if (clear) clear.disabled = !available() || (!selection && !pending);
         const name = selection?.filename || '';
         const fullName = selection ? [selection.subfolder, name].filter(Boolean).join('/') : '';
         if (filename.textContent !== name) filename.textContent = name;
@@ -145,10 +148,22 @@ export function createReferenceImageCard({
     return {
         element: card,
         update,
+        snapshot() {
+            const value = widget()?.value;
+            const selection = normalizeImageSelection(value);
+            if (!available() || (!selection && !pending)) return { pending: false, value: '' };
+            const url = selection ? imageURL(buildImageViewPath(selection)) : '';
+            const current = (preview.getAttribute('src') ?? '') === url;
+            return {
+                pending: Boolean(pending || (selection && (!current || !preview.complete))),
+                value: current && preview.naturalWidth && typeof value === 'string' ? value : '',
+            };
+        },
         dispose() {
             pending = null;
             gallery.dialog.close();
             releaseHeading();
+            releaseClear?.();
             toolbar.dispose();
             card.remove();
         },

@@ -212,3 +212,15 @@ label > .cnl-expo-switch { margin:0; }
 [data-cnl-expo-build] > [data-cnl-expo-row="element-advanced"] {
     margin-inline:12px;
 }
+
+.cnl-expo-reference-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 12px;
+}
+.cnl-expo-reference-pair > .cnl-expo-original {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}

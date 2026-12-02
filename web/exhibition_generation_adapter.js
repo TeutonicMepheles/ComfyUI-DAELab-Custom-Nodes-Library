@@ -17,7 +17,8 @@ import {
 } from './generation_ui_model.mjs';
 import {
     EXHIBITION_PRESETS, exhibitionCapability, exhibitionDimension, exhibitionMarker, exhibitionModelPatch,
-    exhibitionPreset, readExhibitionBuild, resolveExhibitionBuild, storedExhibitionCount, validateExhibitionBuild,
+    exhibitionPreset, readExhibitionBuild, resolveExhibitionBuild, selectExhibitionPromptOutput,
+    storedExhibitionCount, validateExhibitionBuild,
     validateExhibitionDimensions, verifyExhibitionPrompt,
 } from './exhibition_generation_model.mjs?v=20261119-local-edit';
 
@@ -346,8 +347,9 @@ app.registerExtension({
 
         function rememberBuildResults(job, images) {
             const { graph, epoch } = job;
-            if (getRootGraphSafely(app) !== graph || generationLoadIdentity(graph) !== epoch ||
-                !exhibitionMarker(graph)?.build?.independentLocalEdit) return;
+            const binding = exhibitionMarker(graph);
+            if (generationLoadIdentity(graph) !== epoch || !binding?.build?.independentLocalEdit ||
+                (binding.layout !== 'four-tabs-v2' && getRootGraphSafely(app) !== graph)) return;
             const marker = graph.extra?.[REGION_KEY];
             const results = (images ?? []).map(sourceRef).filter(Boolean);
             if (!marker || !results.length) return;
@@ -365,6 +367,57 @@ app.registerExtension({
             if (job) rememberBuildResults(job, images);
             else submitting?.outputs.set(id, images);
         });
+
+        function buildInputs(graph, epoch, binding, config) {
+            if (exhibitionMarker(graph)?.layout !== 'four-tabs-v2') return null;
+            const source = workspace?.graph === graph && workspace.epoch === epoch
+                ? workspace.view.referenceSnapshot() : null;
+            if (!source || source.space.pending || source.other?.pending) {
+                throw new Error('参考图正在上传或校验，请稍候。');
+            }
+            const model = findAccessModel(access, config.model);
+            const group = model?.execution.inputs.references;
+            const prefix = group ? group + '.' : '';
+            const ports = prefix ? binding.node.inputs.filter(input => input.type === 'IMAGE' && input.name.startsWith(prefix)) : [];
+            const selected = [[674, source.space.value], [735, source.other?.value]].filter(([, value]) => value);
+            if (selected.length > ports.length) throw new Error('当前模型没有足够的参考图输入端口。');
+            return {
+                theme: source.theme,
+                people: source.people,
+                background: findLiveOwnedWidget(binding.node, 'model.background')?.value,
+                basePrompt: findLiveOwnedWidget(graph.getNodeById(790), 'base_prompt')?.value,
+                references: selected.map(([id, value], index) => ({ id, value, port: ports[index].name })),
+            };
+        }
+
+        function applyBuildInputs(prompt, node, snapshot) {
+            const output = prompt.output;
+            const builder = output['790'];
+            const generated = output[String(node.id)];
+            if (builder?.class_type !== 'SeedreamExhibitionPromptBuilder' || !generated?.inputs) {
+                throw new Error('展厅生成或提示词节点缺失。');
+            }
+            for (const input of Object.keys(generated.inputs)) {
+                if (dynamicImageInput(input) || node.inputs.some(port => port.type === 'IMAGE' && port.name === input)) {
+                    delete generated.inputs[input];
+                }
+            }
+            Object.assign(builder.inputs, {
+                base_prompt: snapshot.basePrompt ?? '',
+                use_theme_template: snapshot.theme,
+                use_space_reference: snapshot.references.some(({ id }) => id === 674),
+                use_element_reference: snapshot.references.some(({ id }) => id === 735),
+                include_people_placeholder: snapshot.people,
+                lock_edit_region: false,
+                independent_reference_rules: true,
+            });
+            if (snapshot.background !== undefined) generated.inputs['model.background'] = snapshot.background;
+            return snapshot.references.map(({ id, value, port }) => {
+                output[String(id)] = { class_type: 'LoadImage', inputs: { image: value } };
+                generated.inputs[port] = [String(id), 0];
+                return { input: { name: port }, link: { origin_id: id, origin_slot: 0 } };
+            });
+        }
 
         function assertCurrent(graph, epoch) {
             if (getRootGraphSafely(app) !== graph || generationLoadIdentity(graph) !== epoch) {
@@ -424,8 +477,18 @@ app.registerExtension({
                 inputs.model = findAccessModel(stageAccess.get(stage), value)?.provider ?? value;
             }
             if (job) {
+                let expectedImages = images;
+                if (job.inputs) {
+                    const snapshot = buildInputs(graph, epoch, { node, widgets }, config);
+                    const configChanged = Object.keys(job.config).some(key => !Object.is(job.config[key], config[key]));
+                    if (configChanged || JSON.stringify(snapshot) !== JSON.stringify(job.inputs)) {
+                        throw new Error('展厅参考图或提示词已变化，请重新提交。');
+                    }
+                    expectedImages = applyBuildInputs(prompt, node, job.inputs);
+                    prompt.output = selectExhibitionPromptOutput(prompt, 1067, node.id);
+                }
                 const model = findAccessModel(access, config.model);
-                verifyExhibitionPrompt(prompt, node, { ...config, model: model.provider }, images, independent);
+                verifyExhibitionPrompt(prompt, node, { ...config, model: model.provider }, expectedImages, independent);
             }
             if (job && !prompt.output?.[String(node.id)]) throw new Error('初次生成节点未进入本次提示词。');
             compiledPrompts.set(prompt, { graph, epoch, job });
@@ -497,11 +560,14 @@ app.registerExtension({
                     snapshot(config) {
                         if (!active() || imageRestoreErrors.has(graph) || validate(config)) return null;
                         const model = findAccessModel(access, config.model);
+                        let inputs;
+                        try { inputs = buildInputs(graph, epoch, binding, config); }
+                        catch { return null; }
                         const group = model.execution.inputs.references + '.';
-                        const references = imageConnections(binding.node, graph.links).filter(({ input }) =>
-                            input.name.startsWith(group)).length;
+                        const references = inputs?.references.length ?? imageConnections(binding.node, graph.links)
+                            .filter(({ input }) => input.name.startsWith(group)).length;
                         return executionPriceInput(model, {
-                            ...config, background: findLiveOwnedWidget(binding.node, 'model.background')?.value,
+                            ...config, background: inputs?.background ?? findLiveOwnedWidget(binding.node, 'model.background')?.value,
                         }, references);
                     },
                 },
@@ -524,11 +590,14 @@ app.registerExtension({
                     if (!active()) throw new Error('当前工作流已切换。');
                     const promptWidget = entry && isNodeAvailableInAppMode(entry.node) &&
                         findLiveOwnedWidget(entry.node, entry.widgetName);
-                    if (promptWidget && basePromptRequired(entry.node) && !String(promptWidget.value ?? '').trim()) {
+                    const config = readConfig(resolveExhibitionBuild(graph));
+                    const inputs = buildInputs(graph, epoch, binding, config);
+                    const needsPrompt = inputs ? !inputs.theme && !inputs.people && !inputs.references.length
+                        : promptWidget && basePromptRequired(entry.node);
+                    if (needsPrompt && !String(promptWidget?.value ?? '').trim()) {
                         schedule();
                         return;
                     }
-                    const config = readConfig(resolveExhibitionBuild(graph));
                     if (Object.keys(snapshot).some(key => !Object.is(snapshot[key], config[key]))) {
                         throw new Error('展厅生成参数已变化，请重新提交。');
                     }
@@ -536,7 +605,7 @@ app.registerExtension({
                     if (error) throw new Error(error);
                     const state = session(graph, epoch);
                     if (state.promptId || submitting || app.processingQueue) throw new Error('已有提交正在处理。');
-                    const job = { graph, epoch, state, completed: new Map(), outputs: new Map() };
+                    const job = { graph, epoch, state, inputs, config, completed: new Map(), outputs: new Map() };
                     state.error = '';
                     submitting = job;
                     try {
@@ -583,8 +652,8 @@ app.registerExtension({
                     live: () => getRootGraphSafely(app) === graph && generationLoadIdentity(graph) === epoch &&
                         !root.hasAttribute('data-cnl-image-stage'),
                     uploadImage: blob => uploadBadgeImage(api, blob),
-                    setReferenceImage(value) {
-                        const node = graph.getNodeById(674);
+                    setReferenceImage(value, nodeId = 674) {
+                        const node = graph.getNodeById(nodeId);
                         const values = findLiveOwnedWidget(node, 'image')?.options?.values;
                         changeGenerationGraph(graph, () => {
                             if (Array.isArray(values) && !values.includes(value)) values.push(value);
@@ -641,10 +710,21 @@ app.registerExtension({
                 const state = session(graph, epoch);
                 current.panel.update(readConfig(binding), {
                     disabled: !enabled, settingsHidden: !enabled, busy: Boolean(state.promptId),
-                    promptRequired: enabled && promptVisible && basePromptRequired(entry.node),
+                    promptRequired: enabled && promptVisible && (() => {
+                        if (exhibitionMarker(graph).layout !== 'four-tabs-v2') return basePromptRequired(entry.node);
+                        const references = workspace?.view.referenceSnapshot();
+                        return Boolean(references && !references.theme && !references.people &&
+                            !references.space.value && !references.other?.value);
+                    })(),
                     message: state.promptId ? '已提交，等待结果…' : current.prompt ? '' : current.adjustment,
                     settingsMessage: current.adjustment, failure: state.error,
-                    validate: config => imageRestoreErrors.get(graph)?.message || validate(config),
+                    validate: config => {
+                        const error = imageRestoreErrors.get(graph)?.message || validate(config);
+                        if (error) return error;
+                        try { buildInputs(graph, epoch, binding, config); }
+                        catch (error) { return error.message; }
+                        return '';
+                    },
                 });
             } catch (error) {
                 if (current?.notice?.parentElement === root && current.notice.textContent === error.message) return;

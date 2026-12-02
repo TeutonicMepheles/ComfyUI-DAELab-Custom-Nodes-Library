@@ -8,7 +8,10 @@ import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-
 import { applyCompactGroupSelection, bindCompactGroupSelection, createCompactColorControl, createCompactThresholdControl } from './compact_color_group_controls.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
 import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';
-import { captureGenerationHistory, generationLoadIdentity } from './generation_ui_model.mjs';
+import { createReferenceImageCard } from './exhibition_reference_card.mjs';
+import { exhibitionMarker, selectExhibitionPromptOutput } from './exhibition_generation_model.mjs';
+import { uploadBadgeImage } from './badge_image_upload.mjs';
+import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity } from './generation_ui_model.mjs';
 import { accessModelReason, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
@@ -39,7 +42,8 @@ function workspaceState(graph, stage, marker) {
     if (appState[stage]) return appState[stage];
     const legacy = stage === 'local' && graph.extra.daelabBadgePrototypeV1?.localTargets;
     const base = nodeImage(graph, marker[stage]) || sourceRef(legacy?.existing) || sourceRef(legacy?.generated);
-    const state = { base, drafts: {}, history: [], mode:'rmbg', model:'RMBG-2.0' };
+    const isV2Cutout = stage === 'cutout' && exhibitionMarker(graph)?.layout === 'four-tabs-v2';
+    const state = { base, drafts: {}, history: [], mode:isV2Cutout ? 'sam' : 'rmbg', model:'RMBG-2.0' };
     if (base && stage === 'local') {
         const saved = legacy?.drafts?.[imageKey(base)];
         const draft = defaultDraft();
@@ -112,7 +116,7 @@ async function json(path) {
     return response.json();
 }
 
-async function runPrompt(graph, output) {
+async function runPrompt(graph, output, outputId = OUTPUT_ID) {
     if (enqueueing || app.processingQueue) throw new Error('已有任务正在提交，请稍后重试。');
     const compiled = {output, workflow: graph.serialize()};
     let receipt;
@@ -129,7 +133,7 @@ async function runPrompt(graph, output) {
             throw new Error(failure?.exception_message || '处理失败。');
         }
         if (record?.outputs) {
-            const images = (record.outputs[OUTPUT_ID]?.images ?? []).map(sourceRef).filter(Boolean);
+            const images = (record.outputs[outputId]?.images ?? []).map(sourceRef).filter(Boolean);
             if (images.length) return images;
             if (record.status?.completed) throw new Error('任务已结束，未保存结果。');
         }
@@ -198,6 +202,7 @@ function mount(graph, root, stage, marker) {
     const session = stageRuntime(graph,stage,state);
     const events = new AbortController(), releases = [];
     const cutout = stage === 'cutout';
+    const v2 = exhibitionMarker(graph)?.layout === 'four-tabs-v2';
     const available = () => isNodeAvailableInAppMode(graph.getNodeById(marker[stage]));
     const panel = element('section',root,null,'cnl-image-editing');
     panel.dataset.stage = stage;
@@ -290,7 +295,9 @@ function mount(graph, root, stage, marker) {
     const colorReferenceEmpty = cutout ? null : element('p',basePreview,'底图不可用，上传图片后可取色。','cnl-edit-hint');
     if (colorReferenceEmpty) {
         colorReferenceEmpty.hidden = true;
-        const stageTabs = root.querySelector('.cnl-image-stage-tabs,[data-daelab-app-layout-owned="tabs"]');
+        const stageTabs = v2
+            ? root.previousElementSibling?.closest('.cnl-image-stage-tabs')
+            : root.querySelector('.cnl-image-stage-tabs,[data-daelab-app-layout-owned="tabs"]');
         if (stageTabs) {
             const observer = new ResizeObserver(() => {
                 inputBlock.style.setProperty('--cnl-edit-reference-top', stageTabs.offsetHeight + 'px');
@@ -331,7 +338,7 @@ function mount(graph, root, stage, marker) {
             }
         };
     }
-    const refreshInputs = cutout ? previousResults(inputBlock,'上阶段成果',()=>[
+    const refreshInputs = cutout && !v2 ? previousResults(inputBlock,'上阶段成果',()=>[
         ...(graph.extra[REGION_KEY].workspaces?.local?.history ?? []).map(result=>result.image),
         ...nativeResults(),
     ],setBase) : null;
@@ -540,7 +547,7 @@ function mount(graph, root, stage, marker) {
     const replacement = replacementToolbar ? makeUpload(replacementToolbar,'上传替换图',value=>{if(active()){draft().replacement=value;changed();}},onError,events,replacementBlock) : null;
     if (replacement) replacement.filename.hidden = true;
     let replacementPreviewKey;
-    const replacementAssets = operations ? element('div',operations) : null;
+    const replacementAssets = operations && !v2 ? element('div',operations) : null;
     const refreshReplacement = replacementAssets ? previousResults(replacementAssets,'抠图成果',()=>
         (graph.extra[REGION_KEY].workspaces?.cutout?.history ?? []).map(result=>result.image),
         value=>{draft().replacement=value;changed();}) : null;
@@ -744,7 +751,8 @@ function mount(graph, root, stage, marker) {
             text.hidden=item.edit!=='semantic';
             if (document.activeElement!==text && text.value!==item.text) text.value=item.text;
             const replacing = item.edit==='replace';
-            replacementBlock.hidden = replacementAssets.hidden = !replacing;
+            replacementBlock.hidden = !replacing;
+            if (replacementAssets) replacementAssets.hidden = !replacing;
             if (replacing) {
                 const ref = item.replacement;
                 const key = imageKey(ref);
@@ -766,7 +774,7 @@ function mount(graph, root, stage, marker) {
                     replacementName.hidden = !ref;
                     replacementName.textContent = replacementName.title = ref?.filename || '';
                 }
-                refreshReplacement();
+                refreshReplacement?.();
             }
             materialGrid.hidden=item.edit!=='material';
             for(const tile of materialGrid.children)tile.setAttribute('aria-pressed',String(tile.dataset.value===item.material));
@@ -866,6 +874,98 @@ function mount(graph, root, stage, marker) {
     };
 }
 
+function mountCamera(graph, root) {
+    const binding = exhibitionMarker(graph)?.pages?.camera;
+    const epoch = generationLoadIdentity(graph);
+    const panel = element('section', null, null, 'cnl-image-editing cnl-expo-camera');
+    root.prepend(panel);
+    const session = stageRuntime(graph, 'camera', epoch);
+    const current = () => getRootGraphSafely(app) === graph && generationLoadIdentity(graph) === epoch;
+    const baseNode = () => graph.getNodeById(binding?.base);
+    const available = () => baseNode()?.type === 'LoadImage' &&
+        graph.getNodeById(binding?.camera)?.type === 'QwenMultiangleCameraNode' &&
+        graph.getNodeById(binding?.result)?.type === 'PreviewImage' &&
+        [binding.base, binding.camera, binding.pipeline, binding.result]
+            .every(id => isNodeAvailableInAppMode(graph.getNodeById(id)));
+    const captureHistory = () => captureGenerationHistory(app, graph);
+    const reference = createReferenceImageCard({
+        sourceNode: baseNode, fold: generationFold(graph, 'exhibition.camera.reference', captureHistory),
+        live: () => current() && panel.isConnected && available(),
+        imageURL: path => api.apiURL(path), uploadImage: blob => uploadBadgeImage(api, blob),
+        title: '转视角底图', imageLabel: '转视角底图', allowDownload: false, allowClear: true,
+        setImage(value) {
+            const node = baseNode();
+            const widget = node?.widgets?.find(item => item.name === 'image');
+            if (!widget) return;
+            changeGenerationGraph(graph, () => {
+                const values = widget.options?.values;
+                if (value && Array.isArray(values) && !values.includes(value)) values.push(value);
+                widget.value = value;
+                widget.callback?.(value, app.canvas, node);
+                node.graph?.change?.();
+            }, captureHistory);
+        },
+    });
+    panel.append(reference.element);
+    const controls = element('div', root, null, 'cnl-image-editing cnl-expo-camera-actions');
+    const run = element('button', controls, '生成视角');
+    run.type = 'button';
+    const status = element('div', controls, null, 'cnl-edit-hint');
+    status.setAttribute('role', 'status');
+    const results = element('div', controls, null, 'cnl-expo-camera-results');
+    const release = bindCreativeButton(run);
+    let shown;
+
+    function render() {
+        reference.update();
+        const ready = available();
+        run.disabled = !ready || session.busy || !nodeImage(graph, binding.base);
+        status.textContent = !ready ? '转视角节点缺失或已停用。'
+            : session.busy ? '正在生成视角…' : session.error;
+        if (shown !== session.images) {
+            shown = session.images;
+            results.replaceChildren();
+            for (const image of shown ?? []) addImage(results, image, '转视角结果');
+        }
+    }
+
+    run.onclick = async () => {
+        if (!current() || run.disabled) return;
+        session.busy = true;
+        session.error = '';
+        for (const refresh of session.views) refresh();
+        try {
+            const prompt = await app.graphToPrompt(graph);
+            if (!current() || !available()) throw new Error('工作流或转视角节点已变更。');
+            const output = selectExhibitionPromptOutput(prompt, binding.result, binding.camera);
+            if (!output[String(binding.base)]?.inputs?.image || output['1040'] || output['1067']) {
+                throw new Error('转视角底图缺失或连接到效果图生成。');
+            }
+            session.images = await runPrompt(graph, output, binding.result);
+        } catch (error) {
+            session.error = error.message;
+        } finally {
+            session.busy = false;
+            const activeSession = runtime.get(graph)?.get('camera');
+            if (activeSession === session) for (const refresh of session.views) refresh();
+        }
+    };
+
+    session.views.add(render);
+    render();
+    return {
+        panel,
+        refreshMode: render,
+        dispose() {
+            release();
+            session.views.delete(render);
+            reference.dispose();
+            panel.remove();
+            controls.remove();
+        },
+    };
+}
+
 app.registerExtension({
     name:'DAELab.ImageEditingUI',
     setup() {
@@ -878,7 +978,7 @@ app.registerExtension({
         const font=element('link',document.head);
         font.rel='stylesheet';font.href=new URL('./vendor/generation-ui-shared/creative_theme.css',import.meta.url).href;
 
-        let selected, mounted, graph, root, epoch, tabs;
+        let selected, mounted, graph, root, epoch, tabs, restorePanel;
         const visited = new WeakMap();
         function sync() {
             const nextGraph=getRootGraphSafely(app),nextRoot=document.querySelector(ROOT);
@@ -887,17 +987,41 @@ app.registerExtension({
                 mounted?.dispose();mounted=null;
                 if(root)delete root.dataset.cnlImageStage;
                 tabs?.remove();tabs=null;
+                restorePanel?.();
+                restorePanel = null;
                 graph=nextGraph;root=nextRoot;epoch=nextEpoch;selected=null;
             }
             if(!root || marker?.version!==1 || app.configuringGraph)return;
             const badge=marker.kind==='badge';
+            const v2 = !badge && exhibitionMarker(graph)?.layout === 'four-tabs-v2';
             if(!badge && !tabs) {
                 tabs=element('div',null,null,'cnl-image-stage-tabs');
                 tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','展厅阶段');
-                root.prepend(tabs);
-                for(const [value,label] of STAGES.filter(([value])=>value!=='cutout'||Number.isInteger(marker.cutout))) {
+                if (v2) {
+                    root.before(tabs);
+                    const panel = root;
+                    const attributes = ['id', 'role', 'aria-labelledby', 'tabindex'];
+                    const previous = attributes.map(name => [name, panel.getAttribute(name)]);
+                    panel.id ||= 'cnl-exhibition-panel-' + crypto.randomUUID();
+                    panel.setAttribute('role', 'tabpanel');
+                    panel.tabIndex = 0;
+                    restorePanel = () => {
+                        for (const [name, value] of previous) {
+                            if (value === null) panel.removeAttribute(name);
+                            else panel.setAttribute(name, value);
+                        }
+                    };
+                } else root.prepend(tabs);
+                const stages = v2
+                    ? [STAGES[0], STAGES[1], ['cutout', '元素抠图'], ['camera', '转视角']]
+                    : STAGES.filter(([value])=>value!=='cutout'||Number.isInteger(marker.cutout));
+                for(const [value,label] of stages) {
                     const tab=element('button',tabs,label);
                     tab.type='button';tab.dataset.stage=value;tab.setAttribute('role','tab');
+                    if (v2) {
+                        tab.id = root.id + '-' + value;
+                        tab.setAttribute('aria-controls', root.id);
+                    }
                     tab.onclick=()=>{visited.set(graph,value);sync();};
                 }
                 tabs.onkeydown=event=>{
@@ -915,9 +1039,13 @@ app.registerExtension({
                 if (stage==='local' || stage==='cutout') {
                     root.dataset.cnlImageStage=stage;
                     mounted=mount(graph,root,stage,marker);
+                } else if (v2 && stage === 'camera') {
+                    root.dataset.cnlImageStage = stage;
+                    mounted = mountCamera(graph, root);
                 } else delete root.dataset.cnlImageStage;
                 if(tabs) for(const button of tabs.children){
                     const current=button.dataset.stage===stage;button.setAttribute('aria-selected',String(current));button.tabIndex=current?0:-1;
+                    if (v2 && current) root.setAttribute('aria-labelledby', button.id);
                 }
             }
             mounted?.refreshMode();

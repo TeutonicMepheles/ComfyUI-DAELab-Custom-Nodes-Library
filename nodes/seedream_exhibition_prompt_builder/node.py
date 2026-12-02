@@ -272,6 +272,7 @@ class SeedreamExhibitionPromptBuilder(io.ComfyNode):
                 io.Boolean.Input("include_people_placeholder", default=True, optional=True),
                 io.Boolean.Input("use_element_reference", default=True, optional=True),
                 io.Boolean.Input("lock_edit_region", default=True, optional=True),
+                io.Boolean.Input("independent_reference_rules", default=False, optional=True),
             ],
             outputs=[
                 io.String.Output(display_name="prompt"),
@@ -292,6 +293,7 @@ class SeedreamExhibitionPromptBuilder(io.ComfyNode):
         include_people_placeholder=True,
         use_element_reference=True,
         lock_edit_region=True,
+        independent_reference_rules=False,
     ):
         use_theme_template = normalize_boolean(use_theme_template)
         use_space_reference = normalize_boolean(use_space_reference)
@@ -300,7 +302,8 @@ class SeedreamExhibitionPromptBuilder(io.ComfyNode):
         lock_edit_region = normalize_boolean(lock_edit_region)
 
         raw_prompt = "" if base_prompt is None else base_prompt if isinstance(base_prompt, str) else str(base_prompt)
-        if not use_theme_template:
+        independent_reference_rules = normalize_boolean(independent_reference_rules)
+        if not use_theme_template and not independent_reference_rules:
             return io.NodeOutput(raw_prompt)
 
         styles = load_styles()
@@ -332,10 +335,18 @@ class SeedreamExhibitionPromptBuilder(io.ComfyNode):
             else:
                 reference_parts.append("将参考图中的展陈物件作为元素参考，在空间中合理放置并与环境自然融合")
 
+        people_parts = []
+        if include_people_placeholder or not independent_reference_rules:
+            people_parts.append(people_prompt(use_space_reference, include_people_placeholder))
+
+        if independent_reference_rules and not use_theme_template:
+            prompt = normalize_prompt_sections([reference_parts, people_parts])
+            return io.NodeOutput("\n\n".join(part for part in (raw_prompt, prompt) if part.strip()))
+
         sections = [
             [goal],
             reference_parts,
-            [people_prompt(use_space_reference, include_people_placeholder)],
+            people_parts,
             [style_prompt, clean_details(additional_details)],
             [color_rhythm_prompt(primary, secondary)],
             [

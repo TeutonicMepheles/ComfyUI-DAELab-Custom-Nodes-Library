@@ -12,7 +12,9 @@
   flex:1 1 0%;min-width:0;min-height:0;
 }
 .cnl-image-editing[hidden],.cnl-image-editing [hidden],.cnl-edit-output[hidden] { display:none!important; }
-[data-cnl-image-stage] > :not(.cnl-image-editing,.cnl-image-stage-tabs,[data-daelab-app-layout-owned="tabs"]) { display:none!important; }
+[data-cnl-image-stage]:not([data-cnl-image-stage="camera"]) > :not(.cnl-image-editing,.cnl-image-stage-tabs,[data-daelab-app-layout-owned="tabs"]) { display:none!important; }
+[data-cnl-image-stage="camera"] > :not(.cnl-image-editing,.cnl-image-stage-tabs,[data-widget-key$=":699:camera_preview"],[data-widget-key$=":697:lora_name"]) { display:none!important; }
+.cnl-expo-camera-results img { display:block; width:100%; height:auto; object-fit:contain; }
 [data-testid="linear-right-panel"]:has([data-cnl-image-stage]) div:has(> button > [data-testid="linear-run-button-icon"]) { display:none!important; }
 [data-cnl-image-stage] ~ div[data-state]:has(> button[aria-expanded]) { display:none!important; }
 .cnl-image-editing,.cnl-image-stage-tabs,.cnl-edit-output {

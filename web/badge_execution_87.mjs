@@ -1,4 +1,5 @@
-import { generationLoadIdentity } from './generation_ui_model.mjs';
+import { captureGenerationHistory, changeGenerationGraph, generationLoadIdentity } from './generation_ui_model.mjs';
+import { REGION_KEY, mergeResultImages } from './image_editing_model.mjs?v=20261202-app-results';
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { isBadge88 } from './badge_local_material_88_model.mjs?v=20260917-target87-1';
 import { requestForStage as request88, promptForRequest as prompt88 } from './badge_execution_88_model.mjs?v=20261119-model-matching';
@@ -67,12 +68,18 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
             const failure = history.status.messages?.find(([type]) => type === 'execution_error')?.[1];
             throw new Error(failure?.exception_message || badgeText("execution_87.text_008"));
         }
+        const images = history.outputs?.['113']?.images;
+        const marker = isCurrent() && graph.extra?.[REGION_KEY];
+        if (marker?.kind === 'badge' && images?.length && (stage !== 'local' || request.apply)) {
+            const key = stage === 'build' ? 'buildResults' : stage === 'local' ? 'badgeLocalResults' : 'studioResults';
+            changeGenerationGraph(graph, () => { marker[key] = mergeResultImages(images, marker[key]); },
+                () => captureGenerationHistory(app, graph));
+        }
         if (!isCurrent() || requestForStage(graph, stage).fingerprint !== fingerprint) {
             state.preview = null; state.serverToken = null; state.phase = 'changed';
             state.message = badgeText("execution_87.text_009"); return;
         }
         const report = history.outputs?.[String(executorId)]?.badge87_report?.[0];
-        const images = history.outputs?.['113']?.images;
         if (!(request.interaction_revision === 2 && stage === 'local' && !request.apply) && !images?.length) throw new Error(badgeText("execution_87.text_010"));
         state.preview = fingerprint;
         state.serverToken = report?.preview_token;

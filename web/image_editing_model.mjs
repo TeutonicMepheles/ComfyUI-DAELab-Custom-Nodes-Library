@@ -27,6 +27,18 @@ export function imageKey(value) {
     return JSON.stringify(sourceRef(value));
 }
 
+export function mergeResultImages(...batches) {
+    const images = new Map();
+    for (const batch of batches) {
+        if (!Array.isArray(batch)) continue;
+        for (const value of batch) {
+            const image = sourceRef(value);
+            if (image) images.set(JSON.stringify(image), image);
+        }
+    }
+    return [...images.values()];
+}
+
 export function imageWidgetValue(image) {
     const source = sourceRef(image);
     if (!source) throw new Error('图片引用无效，请重新载入。');

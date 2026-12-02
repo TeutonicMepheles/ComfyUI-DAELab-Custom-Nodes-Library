@@ -18,6 +18,9 @@
   background:var(--badge-surface); color:var(--badge-text);
   font:400 var(--cnl-app-body-size)/1.5 var(--cnl-app-font);
 }
+:is([data-badge-build-split],[data-cnl-expo-build]) > .cnl-generation-panel {
+  padding:var(--cnl-app-section-padding);
+}
 .cnl-generation-heading,.cnl-generation-actions,.cnl-generation-model {
   display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0;
 }
@@ -101,7 +104,9 @@
   background:var(--badge-control); color:var(--badge-text);
   border:1px solid var(--badge-border); border-radius:6px; font:inherit;
 }
-.cnl-generation-ui .cnl-generation-heading > :is(strong,button) { font-size:var(--cnl-app-title-size); font-weight:600; }
+.cnl-generation-ui :is(.cnl-generation-heading > :is(strong,button), .cnl-generation-prompt-heading > :first-child) {
+  font:600 var(--cnl-app-title-size)/1.5 var(--cnl-app-font);
+}
 .cnl-generation-ui .cnl-generation-heading > button { background:transparent; border-color:transparent; padding-inline:0 4px; }
 .cnl-generation-fold-arrow {
   display:inline-block; width:0; height:0; margin-inline-end:8px;

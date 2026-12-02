@@ -13,7 +13,7 @@ function ensureStyles() {
         palette.textContent = '.cnl-generation-ui {' + BADGE_APP_PALETTE + '}';
         document.head.append(palette);
     }
-    for (const path of ['./vendor/generation-ui-shared/creative_theme.css', './generation_config_panel.css?v=20261120-build-sections']) {
+    for (const path of ['./vendor/generation-ui-shared/creative_theme.css', './generation_config_panel.css?v=20261202-section-layout']) {
         const href = new URL(path, import.meta.url).href;
         if ([...document.querySelectorAll('link[rel="stylesheet"]')].some(link => link.href === href)) continue;
         const link = document.createElement('link');

@@ -1,8 +1,9 @@
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
-import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=20261120-dialog-focus';
+import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=20261202-app-results';
 import { changeGenerationGraph, generationFold, generationUiState } from './generation_ui_model.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
+import { previewHeightSetting } from './preview_resize.mjs';
 
 // These IDs belong to BooleanListHierarchy in the distributed exhibition workflow.
 // Labels, order, and rule edits on that node are never used as lookup keys.
@@ -140,12 +141,12 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
     const reference = createExhibitionReferenceCard({
         sourceNode: () => graph.getNodeById(674),
         fold: generationFold(graph, 'exhibition.reference', captureHistory),
+        previewHeight: previewHeightSetting(graph, 'exhibition.space', captureHistory),
         live, imageURL, uploadImage, setImage: setReferenceImage,
         title: v2 ? '空间参考图' : '底图选择',
         imageLabel: '空间参考图',
         allowDownload: false,
-        allowDrop: v2,
-        allowClear: v2, verifySelection: v2,
+        allowClear: v2, verifySelection: true,
     });
 
     const otherReference = v2 ? createExhibitionReferenceCard({
@@ -154,6 +155,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
             return node?.type === 'LoadImage' ? node : null;
         },
         fold: generationFold(graph, 'exhibition.otherReference', captureHistory),
+        previewHeight: previewHeightSetting(graph, 'exhibition.other', captureHistory),
         live, imageURL, uploadImage, setImage: value => setReferenceImage(value, 735),
         title: '其他参考图', imageLabel: '其他参考图',
         allowDownload: false, allowClear: true, verifySelection: true,

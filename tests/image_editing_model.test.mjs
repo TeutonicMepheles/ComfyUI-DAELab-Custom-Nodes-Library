@@ -1,12 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, mergeResultImages, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { saveExhibitionResult, selectExhibitionPromptOutput } from '../web/exhibition_generation_model.mjs';
 
 const base = { filename:'base.png', subfolder:'fixture', type:'input' };
 const mask = { filename:'mask.png', subfolder:'fixture', type:'input' };
 const guide = { filename:'guide.png', subfolder:'fixture', type:'input' };
 const replacement = { filename:'cut.png', subfolder:'DAELab/Cutout', type:'output' };
 const dimensions = { width:640, height:480 };
+
+test('result history keeps the latest batch first without repeating references', () => {
+    assert.deepEqual(mergeResultImages([replacement, '../invalid.png'], [base, replacement]), [replacement, base]);
+});
+
+test('exhibition output saves to a durable file while retaining the preview node and image connection identity', () => {
+    const prompt = { output: {
+        1: { class_type: 'Transform', inputs: {} },
+        2: { class_type: 'PreviewImage', inputs: { images: ['1', 0] } },
+    } };
+    const selected = selectExhibitionPromptOutput(prompt, 2, 1);
+    saveExhibitionResult(selected, 2, 'DAELab/Camera');
+    assert.deepEqual(selected[2], { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'DAELab/Camera' } });
+});
 const profile = {
     provider: 'matched-provider',
     execution: {

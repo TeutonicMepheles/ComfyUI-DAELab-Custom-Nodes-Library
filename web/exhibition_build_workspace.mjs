@@ -145,7 +145,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         imageLabel: '空间参考图',
         allowDownload: false,
         allowDrop: v2,
-        allowClear: v2,
+        allowClear: v2, verifySelection: v2,
     });
 
     const otherReference = v2 ? createExhibitionReferenceCard({
@@ -156,7 +156,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         fold: generationFold(graph, 'exhibition.otherReference', captureHistory),
         live, imageURL, uploadImage, setImage: value => setReferenceImage(value, 735),
         title: '其他参考图', imageLabel: '其他参考图',
-        allowDownload: false, allowClear: true,
+        allowDownload: false, allowClear: true, verifySelection: true,
     }) : null;
     const referenceRow = v2 ? element('section', 'cnl-expo-original cnl-expo-reference-pair') : reference.element;
     if (otherReference) referenceRow.append(reference.element, otherReference.element);

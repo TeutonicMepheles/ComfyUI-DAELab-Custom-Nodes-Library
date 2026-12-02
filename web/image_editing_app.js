@@ -908,7 +908,7 @@ function mountCamera(graph, root) {
         sourceNode: baseNode, fold: generationFold(graph, 'exhibition.camera.reference', captureHistory),
         live: () => current() && panel.isConnected && available(),
         imageURL: path => api.apiURL(path), uploadImage: blob => uploadBadgeImage(api, blob),
-        title: '转视角底图', imageLabel: '转视角底图', allowDownload: false, allowClear: true,
+        title: '转视角底图', imageLabel: '转视角底图', allowDownload: false, allowClear: true, verifySelection: true,
         setImage(value) {
             const node = baseNode();
             const widget = node?.widgets?.find(item => item.name === 'image');

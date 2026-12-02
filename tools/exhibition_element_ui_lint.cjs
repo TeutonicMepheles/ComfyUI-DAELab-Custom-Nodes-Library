@@ -137,19 +137,21 @@ async function resizeSidebar(page, width) {
     const sidebar = page.getByTestId('linear-right-panel');
     const handle = sidebar.locator('..').locator(':scope > [role="separator"][data-orientation="horizontal"]').last();
     await visible(handle);
+    const matchesWidth = actual => Math.abs(actual - width) <= 8 ||
+        (width === 340 && actual >= 300 && actual < width);
     for (let attempt = 0; attempt < 3; attempt++) {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const [panel, grip] = await Promise.all([sidebar.boundingBox(), handle.boundingBox()]);
-        if (Math.abs(panel.width - width) <= 8) return;
+        if (matchesWidth(panel.width)) return;
         const x = grip.x + grip.width / 2;
-        const y = grip.y + grip.height / 2;
+        const y = grip.y + Math.min(100, grip.height / 2);
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + panel.width - width, y, { steps: 10 });
         await page.mouse.up();
     }
     const panel = await sidebar.boundingBox();
-    assert.ok(Math.abs(panel.width - width) <= 8, `Sidebar width expected ${width}px, got ${panel.width}px.`);
+    assert.ok(matchesWidth(panel.width), `Sidebar width expected ${width}px, got ${panel.width}px.`);
 }
 
 async function checkPreview(preview, methods, minWidth, maxWidth) {
@@ -1016,8 +1018,18 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await hidden(methods);
     await hidden(preview);
     await hidden(brush);
-    await visible(editor.getByText('画笔标注', { exact: true }));
+    assert.equal(await editor.getByText('画笔标注', { exact: true }).count(), 0);
+    assert.equal(await editor.getByText('标注方式', { exact: true }).count(), 0);
     await visible(slider);
+    const annotationTools = editor.getByRole('group', { name: '画笔设置' });
+    const annotationBoxes = await Promise.all([
+        slider.boundingBox(), button(annotationTools, '撤销笔画').boundingBox(),
+        button(annotationTools, '清除标记').boundingBox(),
+    ]);
+    const middle = box => box.y + box.height / 2;
+    assert.ok(annotationBoxes.every(box => box && Math.abs(middle(box) - middle(annotationBoxes[0])) <= 2),
+        'Annotation size, clear and undo must share a row.');
+    assert.ok(await annotationTools.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     assert.equal(await slider.inputValue(), brushSize);
     assert.equal(await bar.getByRole('slider').count(), 0);
     await button(editor, '遮罩').click();

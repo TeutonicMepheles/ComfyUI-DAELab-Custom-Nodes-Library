@@ -1,5 +1,5 @@
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
-import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=20261202-app-results';
+import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=compact-reference';
 import { changeGenerationGraph, generationFold, generationUiState } from './generation_ui_model.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';

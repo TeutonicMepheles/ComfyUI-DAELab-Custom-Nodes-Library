@@ -97,7 +97,9 @@ test('cutout paths execute independently and require a positive target', () => {
     assert.throws(()=>compileCutout({base,mode:'sam',draft,...dimensions}),/框选/);
     draft.boxes=[{start:[.75,.5],end:[.25,.25],negative:false}];
     const sam=compileCutout({base,mode:'sam',draft,...dimensions});
-    assert.deepEqual(JSON.parse(sam['3'].inputs.bboxes)[0],{id:'box-0',x1:160,y1:120,x2:480,y2:240});
+    assert.equal(sam['3'].class_type, 'SAM3InteractiveCollector');
+    assert.deepEqual(JSON.parse(sam['3'].inputs.multi_prompts_store)[0].positive_boxes,
+        [{id:'box-0',x1:160,y1:120,x2:480,y2:240}]);
     assert.ok(Object.values(sam).every(n=>!['RMBG','OpenAIGPTImageNodeV2'].includes(n.class_type)));
     assert.equal(sam['6'].inputs.background,'Alpha');
 });

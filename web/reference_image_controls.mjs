@@ -14,8 +14,8 @@ function referenceImageIcon(make, button, parent, label, icon, action) {
     return control;
 }
 
-export function createReferenceImageToolbar({ make, button, parent, onBrowse, onUpload, onDownload }) {
-    const styleURL = new URL('./reference_image_controls.css', import.meta.url).href;
+export function createReferenceImageToolbar({ make, button, parent, onBrowse, onUpload, onDownload, onClear }) {
+    const styleURL = new URL('./reference_image_controls.css?v=compact-reference', import.meta.url).href;
     if (![...document.querySelectorAll('link[rel="stylesheet"]')].some(link => link.href === styleURL)) {
         const style = document.createElement('link');
         style.rel = 'stylesheet';
@@ -32,8 +32,10 @@ export function createReferenceImageToolbar({ make, button, parent, onBrowse, on
     filename.className = 'cnl-reference-filename';
     const download = onDownload ? icon('refinement.download', 'download-line', onDownload) : null;
     if (download) download.disabled = true;
-    const releases = [browse, upload, download].filter(Boolean).map(bindCreativeButton);
-    return { browse, upload, filename, download, dispose: () => releases.forEach(release => release()) };
+    const clear = onClear ? referenceImageIcon(make, button, row, '移除', 'delete-bin-line', onClear) : null;
+    if (clear) clear.disabled = true;
+    const releases = [browse, upload, download, clear].filter(Boolean).map(bindCreativeButton);
+    return { browse, upload, filename, download, clear, dispose: () => releases.forEach(release => release()) };
 }
 
 export function createReferenceImageGallery({ make, button, sourceNode, imageWidget, live, select, imageURL, opener }) {

@@ -9,14 +9,15 @@ import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-
 import { applyCompactGroupSelection, bindCompactGroupSelection, createCompactColorControl, createCompactThresholdControl } from './compact_color_group_controls.mjs?v=20261202-color-list';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
 import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';
-import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=20261202-app-results';
+import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=compact-reference';
 import { exhibitionMarker, saveExhibitionResult, selectExhibitionPromptOutput } from './exhibition_generation_model.mjs?v=20261202-app-results';
+import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
 import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { accessModelReason, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, DEFAULT_POLYGON, EDIT_MODES, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261202-app-results';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, DEFAULT_POLYGON, EDIT_MODES, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=sam3-collector';
 import { createSelectionEditor } from './image_editing_selection.mjs?v=20261202-preview-resize';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 
@@ -165,26 +166,52 @@ function addImage(parent, image, label) {
     return preview;
 }
 
-function makeUpload(parent, label, onLoad, onError, events, dropTarget) {
-    const field = element('label',parent,null,'cnl-edit-drop');
-    const icon = element('span',field,null,'cnl-edit-upload-icon');
-    icon.setAttribute('aria-hidden','true');
-    const title = element('span',field,label);
-    const hint = element('span',field,'点击上传或拖入图片','cnl-edit-hint');
-    const input = element('input',field);
+function makeUpload(parent, { onLoad, onError, events, live, sourceNode, selection }) {
+    const input = element('input', parent);
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/webp';
-    input.setAttribute('aria-label', label);
-    const filename = element('span',field,null,'cnl-edit-filename');
+    input.hidden = true;
+    const make = (tag, label, container) => element(tag, container, label);
+    const createButton = (label, container, action) => {
+        const control = make('button', label, container);
+        control.type = 'button';
+        control.onclick = action;
+        return control;
+    };
+    const toolbar = createReferenceImageToolbar({
+        make, button: createButton, parent,
+        onBrowse: () => gallery.open(), onUpload: () => input.click(),
+    });
+    const gallery = createReferenceImageGallery({
+        make, button: createButton, sourceNode,
+        imageWidget: () => ({
+            value: selection() ? imageWidgetValue(selection()) : '',
+            options: sourceNode()?.widgets?.find(widget => widget.name === 'image')?.options,
+        }),
+        live, select: value => void choose(null, value),
+        imageURL: path => api.apiURL(path), opener: () => toolbar.browse,
+    });
+    parent.append(gallery.dialog);
+    events.signal.addEventListener('abort', () => {
+        gallery.dialog.close();
+        toolbar.dispose();
+    }, { once: true });
+    let request = 0;
     async function choose(file, image) {
+        if (!live()) return;
+        const current = ++request;
         try {
-            const next = file ? await upload(file) : sourceRef(image);
+            if (file && !IMAGE_TYPES.test(file.type)) throw new Error('请选择 PNG、JPG 或 WebP 图片。');
+            const next = sourceRef(file ? await uploadBadgeImage(api, file) : image);
+            if (current !== request || !live()) return;
             if (!next) throw new Error('请拖入本机图片或 ComfyUI 的历史结果。');
             await onLoad(next);
-        } catch (error) { onError(error.message); }
+        } catch (error) {
+            if (current === request && live()) onError(error.message);
+        }
     }
     input.addEventListener('change',()=>{ if(input.files[0]) void choose(input.files[0]); input.value = ''; },{signal:events.signal});
-    const target = dropTarget ?? field;
+    const target = parent;
     target.addEventListener('dragover',event=>{event.preventDefault();target.dataset.over='true';},{signal:events.signal});
     target.addEventListener('dragleave',event=>{if(!target.contains(event.relatedTarget))delete target.dataset.over;},{signal:events.signal});
     target.addEventListener('drop',event=>{
@@ -192,7 +219,15 @@ function makeUpload(parent, label, onLoad, onError, events, dropTarget) {
         const ref = localImageFromDrop(event.dataTransfer,location.href);
         void choose(ref ? null : event.dataTransfer.files[0],ref);
     },{signal:events.signal});
-    return { field, filename, title, input, icon, hint };
+    return {
+        update(value, label) {
+            if (!live() && gallery.dialog.open) gallery.dialog.close();
+            toolbar.upload.title = label;
+            toolbar.upload.setAttribute('aria-label', label);
+            toolbar.filename.textContent = value?.filename || '';
+            toolbar.filename.title = value ? [value.subfolder, value.filename].filter(Boolean).join('/') : '';
+        },
+    };
 }
 
 function mount(graph, root, stage, marker) {
@@ -309,10 +344,13 @@ function mount(graph, root, stage, marker) {
     const inputBlock = section(null);
     if (!cutout) inputBlock.classList.add('cnl-edit-color-reference');
     const basePreview = element('div',inputBlock,null,'cnl-edit-base-preview');
-    const baseUpload = makeUpload(basePreview,'上传底图',value=>setBase(value),onError,events,basePreview);
-    baseUpload.filename.hidden = true;
+    const sourceNode = () => graph.getNodeById(marker.sources?.[stage] ?? marker[stage]);
+    const baseUpload = makeUpload(basePreview, {
+        onLoad: setBase, onError, events, live: () => active() && available(),
+        sourceNode, selection: () => state.base,
+    });
     const baseFrame = element('div',basePreview,null,'cnl-edit-base-frame');
-    baseFrame.append(baseUpload.field);
+    const baseEmpty = element('span', baseFrame, '尚未上传底图', 'cnl-edit-hint');
     const canvas = element('canvas',baseFrame);
     const baseResize = resizePreview(baseFrame, 'base', '调整底图预览高度');
     canvas.setAttribute('aria-label','底图和位置预览');
@@ -348,8 +386,6 @@ function mount(graph, root, stage, marker) {
     });
     scope?.row.classList.add('cnl-edit-position-choices');
     maskTabs?.row.classList.add('cnl-edit-method-choices');
-    const annotationLabel = methodBar && element('span',methodBar,'标注方式','cnl-edit-level-label');
-    const annotationMethod = methodBar && element('span',methodBar,'画笔标注','cnl-edit-current-method');
     const maskActions = methodBar && element('div',methodBar,null,'cnl-edit-mask-actions');
     const brushControls = maskActions && element('div',maskActions,null,'cnl-edit-brush-controls');
     const brush = brushControls && button(brushControls,'补绘画笔',()=>{
@@ -489,13 +525,18 @@ function mount(graph, root, stage, marker) {
         else draft().strokes[draft().position==='annotation'?'annotation':draft().maskKind].pop();
         changed();
     },'arrow-go-back-line');
-    button(strokeControls,'清除标记',()=>{
+    const clearStroke = button(strokeControls,'清除标记',()=>{
         if (cutout) {draft().sam.boxes=[];draft().sam.points=[];}
         else draft().strokes[draft().position==='annotation'?'annotation':draft().maskKind]=[];
         changed();
     },'eraser-line');
     const polygonReset = cutout ? null : element('div',drawingActions,null,'cnl-edit-polygon-reset');
     if (polygonReset) {
+        for (const action of [clearStroke, undoStroke]) {
+            const label = action.querySelector('.cnl-edit-button-label').textContent;
+            action.setAttribute('aria-label', label);
+            action.title = label;
+        }
         strokeControls.append(undoStroke);
         button(polygonReset,'重置多边形',()=>{draft().polygon=structuredClone(DEFAULT_POLYGON);draft().extraPolygons=[];changed();},'restart-line');
     }
@@ -528,12 +569,13 @@ function mount(graph, root, stage, marker) {
         text.addEventListener('input',()=>{draft().text=text.value;persist();},{signal});
     }
     const replacementBlock = operations && element('div',operations,null,'cnl-edit-base-preview cnl-edit-replacement');
+    const replacement = replacementBlock && makeUpload(replacementBlock, {
+        onLoad(value) { draft().replacement = value; changed(); },
+        onError, events, live: () => active() && available() && draft().edit === 'replace',
+        sourceNode, selection: () => draft().replacement,
+    });
     const replacementPreview = replacementBlock && element('div',replacementBlock,null,'cnl-edit-replacement-preview');
     const replacementResize = replacementPreview && resizePreview(replacementPreview, 'replacement', '调整替换图预览高度');
-    const replacementToolbar = replacementBlock && element('div',replacementBlock,null,'cnl-edit-replacement-toolbar');
-    const replacementName = replacementToolbar && element('span',replacementToolbar,null,'cnl-edit-replacement-name');
-    const replacement = replacementToolbar ? makeUpload(replacementToolbar,'上传替换图',value=>{if(active()){draft().replacement=value;changed();}},onError,events,replacementBlock) : null;
-    if (replacement) replacement.filename.hidden = true;
     let replacementPreviewKey;
     const materialGrid = operations ? element('div',operations,null,'cnl-edit-materials') : null;
 
@@ -592,21 +634,14 @@ function mount(graph, root, stage, marker) {
         panel.hidden = !enabled;
         const loaded = Boolean(source);
         const label = loaded ? '更换底图' : '上传底图';
-        basePreview.dataset.loaded = String(loaded);
-        const uploadParent = loaded ? basePreview : baseFrame;
-        if (baseUpload.field.parentElement !== uploadParent) uploadParent.prepend(baseUpload.field);
         basePreview.dataset.passive = String(cutout && !sam);
-        baseUpload.title.textContent = label;
-        baseUpload.input.setAttribute('aria-label', label);
-        baseUpload.icon.hidden = loaded;
-        baseUpload.hint.hidden = loaded;
+        baseUpload.update(state.base, label);
+        baseEmpty.hidden = Boolean(state.base);
         selection.hidden = cutout && (!sam || !loaded);
         mode?.refresh();scope?.refresh();maskTabs?.refresh();editTabs?.refresh();samTools?.refresh();
         if (positionTools) {
-            maskTabs.row.hidden = !mask;
-            maskActions.hidden = !mask;
-            annotationLabel.hidden = !annotation;
-            annotationMethod.hidden = !annotation;
+            methodBar.hidden = !mask;
+            methodSettings.toggleAttribute('data-annotation', annotation);
             const sizeParent = mask ? brushControls : drawingTools;
             if (brushSize.parentElement !== sizeParent) {
                 sizeParent.insertBefore(brushSize, mask ? brush : drawingActions);
@@ -668,12 +703,7 @@ function mount(graph, root, stage, marker) {
                         },{once:true,signal});
                     }
                     const label = ref ? '更换替换图' : '上传替换图';
-                    replacementBlock.dataset.loaded = String(Boolean(ref));
-                    replacement.input.setAttribute('aria-label',label);
-                    replacement.field.title = ref ? label : '';
-                    replacement.title.hidden = replacement.icon.hidden = replacement.hint.hidden = Boolean(ref);
-                    replacementName.hidden = !ref;
-                    replacementName.textContent = replacementName.title = ref?.filename || '';
+                    replacement.update(ref, label);
                 }
             }
             materialGrid.hidden=item.edit!=='material';
@@ -879,7 +909,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261202-result-rows',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=compact-reference',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=20261202-result-filmstrip',import.meta.url).href;
         const font=element('link',document.head);

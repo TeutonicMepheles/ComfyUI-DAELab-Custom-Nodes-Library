@@ -2,7 +2,7 @@ import { buildImageViewPath, normalizeImageSelection } from './app_mode_load_ima
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { localImageFromDrop } from './badge_image_drop_87.mjs';
 import { imageWidgetValue, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=20261120-dialog-focus';
+import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { attachPreviewResize } from './preview_resize.mjs';
 
@@ -44,10 +44,9 @@ export function createReferenceImageCard({
     const toolbar = createReferenceImageToolbar({
         make, button, parent: actions, onBrowse: () => gallery.open(),
         onUpload: () => file.click(), onDownload: allowDownload ? downloadImage : null,
+        onClear: allowClear ? () => selectImage('') : null,
     });
-    const { browse, upload, filename, download } = toolbar;
-    const clear = allowClear ? button('移除', actions, () => selectImage('')) : null;
-    const releaseClear = clear ? bindCreativeButton(clear) : null;
+    const { browse, upload, filename, download, clear } = toolbar;
     const frame = make('div', '', body);
     frame.className = `${classPrefix}-reference-frame`;
     const preview = make('img', '', frame);
@@ -184,7 +183,6 @@ export function createReferenceImageCard({
             pending = null;
             gallery.dialog.close();
             releaseHeading();
-            releaseClear?.();
             resize?.dispose();
             toolbar.dispose();
             card.remove();

@@ -162,13 +162,17 @@ export function compileCutout({ base, mode, model, draft, width, height }) {
         throw new Error('请在底图上框选或标记要保留的物体。');
     }
     const loader = addNode(output, '2', 'LoadSAM3Model', { precision: 'auto', compile: false });
-    const collector = addNode(output, '3', 'SAM3ComplexCollector', {
-        image, sam3_model_config: loader, collector_mode: draft.mode,
-        bboxes: JSON.stringify(positive), neg_bboxes: JSON.stringify(negative),
-        multi_prompts_store: JSON.stringify([{
-            id: 'cutout', name: '目标物体', positive_boxes: positive, negative_boxes: negative,
+    // The registered collector runs inference in the SAM3 plugin's own environment.
+    const prompts = draft.mode === 'bbox'
+        ? positive.map(box => ({
+            id: box.id, positive_boxes: [box], negative_boxes: negative,
+        }))
+        : [{
+            id: 'cutout', positive_boxes: positive, negative_boxes: negative,
             positive_points: pixelPoints(false), negative_points: pixelPoints(true),
-        }]),
+        }];
+    const collector = addNode(output, '3', 'SAM3InteractiveCollector', {
+        image, sam3_model_config: loader, multi_prompts_store: JSON.stringify(prompts),
     });
     const merged = addNode(output, '4', 'Masks Combine Batch', { masks: collector });
     const refined = addNode(output, '5', 'MaskFix+', { mask: merged, erode_dilate: 0, fill_holes: 26, remove_isolated_pixels: 0, smooth: 0, blur: 0 });

@@ -7,7 +7,7 @@ import { syncBooleanHierarchyGets } from './boolean_list_hierarchy_get.js?v=2026
 import { findInspectorItem, getRootGraphSafely, getSelectedInputEntries, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { findLiveOwnedWidget } from './dynamic_widget_lifecycle.mjs';
 import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=20261120-build-sections';
-import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=20261202-app-results';
+import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=compact-reference';
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';

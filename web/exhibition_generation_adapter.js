@@ -13,7 +13,7 @@ import { uploadBadgeImage } from './badge_image_upload.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
 import { accessModelReason, changedConfiguration, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 import {
-    INITIAL_COUNT_MAX, captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, normalizeCountDraft,
+    INITIAL_COUNT_MAX, captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, normalizeCountDraft, workflowRunOwner,
 } from './generation_ui_model.mjs';
 import {
     EXHIBITION_PRESETS, exhibitionCapability, exhibitionDimension, exhibitionMarker, exhibitionModelPatch,
@@ -325,8 +325,12 @@ app.registerExtension({
         let access, current, workspace, scheduled, submitting;
         const compiledPrompts = new WeakMap(), sessions = new WeakMap(), queued = new Map();
         function session(graph, epoch) {
-            if (sessions.get(graph)?.epoch !== epoch) sessions.set(graph, { epoch });
-            return sessions.get(graph);
+            const v2 = exhibitionMarker(graph)?.layout === 'four-tabs-v2';
+            const owner = v2 ? workflowRunOwner(app, graph) : graph;
+            if (!sessions.has(owner) || (owner === graph && sessions.get(owner).epoch !== epoch)) {
+                sessions.set(owner, { owner, epoch });
+            }
+            return sessions.get(owner);
         }
 
         function finish(type, detail) {
@@ -345,17 +349,25 @@ app.registerExtension({
             api.addEventListener(type, event => finish(type, event.detail));
         }
 
-        function rememberBuildResults(job, images) {
-            const { graph, epoch } = job;
-            const binding = exhibitionMarker(graph);
-            if (generationLoadIdentity(graph) !== epoch || !binding?.build?.independentLocalEdit ||
-                (binding.layout !== 'four-tabs-v2' && getRootGraphSafely(app) !== graph)) return;
+        function publishBuildResults(graph, state) {
             const marker = graph.extra?.[REGION_KEY];
-            const results = (images ?? []).map(sourceRef).filter(Boolean);
-            if (!marker || !results.length) return;
+            if (!marker || !state.pendingResults?.length) return;
+            const results = state.pendingResults;
+            state.pendingResults = undefined;
             changeGenerationGraph(graph, () => { marker.buildResults = results; },
                 () => captureGenerationHistory(app, graph));
-            globalThis.dispatchEvent(new CustomEvent(BUILD_RESULTS_CHANGED,{detail:graph}));
+            globalThis.dispatchEvent(new CustomEvent(BUILD_RESULTS_CHANGED, { detail: graph }));
+        }
+
+        function rememberBuildResults(job, images) {
+            const graph = getRootGraphSafely(app);
+            const results = (images ?? []).map(sourceRef).filter(Boolean);
+            if (!results.length) return;
+            if (!job.inputs && (graph !== job.graph || generationLoadIdentity(graph) !== job.epoch)) return;
+            job.state.pendingResults = results;
+            if (graph && !app.configuringGraph && session(graph, generationLoadIdentity(graph)) === job.state) {
+                publishBuildResults(graph, job.state);
+            }
         }
 
         api.addEventListener('executed', ({detail}) => {
@@ -673,6 +685,8 @@ app.registerExtension({
             const graph = getRootGraphSafely(app);
             const root = document.querySelector(ROOT);
             if (!exhibitionMarker(graph) || app.configuringGraph) { releaseWorkspace(); unmount(); return; }
+            const activeState = session(graph, generationLoadIdentity(graph));
+            publishBuildResults(graph, activeState);
             if (!root || root.hasAttribute('data-cnl-image-stage')) {
                 releaseWorkspace();
                 unmount();

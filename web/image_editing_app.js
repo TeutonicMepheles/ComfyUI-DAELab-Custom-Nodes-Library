@@ -11,7 +11,7 @@ import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-stic
 import { createReferenceImageCard } from './exhibition_reference_card.mjs';
 import { exhibitionMarker, selectExhibitionPromptOutput } from './exhibition_generation_model.mjs';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
-import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity } from './generation_ui_model.mjs';
+import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { accessModelReason, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
@@ -149,9 +149,13 @@ function setDrag(event, image) {
 }
 
 function stageRuntime(graph, stage, state) {
-    let map = runtime.get(graph);
-    if (!map) runtime.set(graph, map = new Map());
-    if (map.get(stage)?.state !== state) map.set(stage,{state,busy:false,message:'',error:'',views:new Set()});
+    const v2 = exhibitionMarker(graph)?.layout === 'four-tabs-v2';
+    const owner = v2 ? workflowRunOwner(app, graph) : graph;
+    let map = runtime.get(owner);
+    if (!map) runtime.set(owner, map = new Map());
+    if (!map.has(stage) || (owner === graph && map.get(stage).state !== state)) {
+        map.set(stage, { owner, state, busy: false, message: '', error: '', views: new Set(), pendingRecords: [] });
+    }
     return map.get(stage);
 }
 
@@ -221,7 +225,8 @@ function mount(graph, root, stage, marker) {
         if (active()) refreshJob();
     });
     const epoch = generationLoadIdentity(graph);
-    const active = () => !disposed && graph === getRootGraphSafely(app) && epoch === generationLoadIdentity(graph);
+    const active = () => !disposed && graph === getRootGraphSafely(app) && epoch === generationLoadIdentity(graph) &&
+        (!v2 || workflowRunOwner(app, graph) === session.owner);
     const saved = () => graph.extra?.[REGION_KEY]?.workspaces?.[stage] === state;
     const key = () => imageKey(state.base);
     const draft = () => state.drafts[key()] ?? (state.drafts[key()] = defaultDraft());
@@ -686,6 +691,13 @@ function mount(graph, root, stage, marker) {
 
     function render() {
         if (disposed) return;
+        if (v2 && active() && saved() && session.pendingRecords.length) {
+            const records = session.pendingRecords.splice(0);
+            state.history.unshift(...records);
+            const latest = records.find(record => record.baseKey === key() && (!cutout || state.mode === record.mode));
+            if (latest) displayId = latest.id;
+            persist();
+        }
         const item = draft();
         const enabled = available();
         const sam = cutout && state.mode==='sam';
@@ -823,11 +835,14 @@ function mount(graph, root, stage, marker) {
             if(!active() || !saved()) throw new Error('工作流已切换，本次操作已取消。');
             session.message='已提交，等待结果…';refreshJob();
             const images=await runPrompt(graph,output);
-            if (!saved()) return;
+            if (!v2 && !saved()) return;
             const records=images.map(image=>({id:crypto.randomUUID(), image,mode,baseKey,base,at:Date.now()}));
-            state.history.unshift(...records);
-            if(key()===baseKey && (!cutout||state.mode===mode))displayId=records[0].id;
-            persist();
+            if (v2) session.pendingRecords.unshift(...records);
+            else {
+                state.history.unshift(...records);
+                if(key()===baseKey && (!cutout||state.mode===mode))displayId=records[0].id;
+                persist();
+            }
             session.message='处理完成。';
         } catch (failure) {
             session.error=failure.message || String(failure);session.message='';
@@ -880,7 +895,8 @@ function mountCamera(graph, root) {
     const panel = element('section', null, null, 'cnl-image-editing cnl-expo-camera');
     root.prepend(panel);
     const session = stageRuntime(graph, 'camera', epoch);
-    const current = () => getRootGraphSafely(app) === graph && generationLoadIdentity(graph) === epoch;
+    const current = () => getRootGraphSafely(app) === graph && generationLoadIdentity(graph) === epoch &&
+        workflowRunOwner(app, graph) === session.owner;
     const baseNode = () => graph.getNodeById(binding?.base);
     const available = () => baseNode()?.type === 'LoadImage' &&
         graph.getNodeById(binding?.camera)?.type === 'QwenMultiangleCameraNode' &&
@@ -946,7 +962,7 @@ function mountCamera(graph, root) {
             session.error = error.message;
         } finally {
             session.busy = false;
-            const activeSession = runtime.get(graph)?.get('camera');
+            const activeSession = runtime.get(session.owner)?.get('camera');
             if (activeSession === session) for (const refresh of session.views) refresh();
         }
     };
@@ -978,18 +994,20 @@ app.registerExtension({
         const font=element('link',document.head);
         font.rel='stylesheet';font.href=new URL('./vendor/generation-ui-shared/creative_theme.css',import.meta.url).href;
 
-        let selected, mounted, graph, root, epoch, tabs, restorePanel;
+        let selected, mounted, graph, root, epoch, owner, tabs, restorePanel;
         const visited = new WeakMap();
         function sync() {
             const nextGraph=getRootGraphSafely(app),nextRoot=document.querySelector(ROOT);
             const marker=nextGraph?.extra?.[REGION_KEY],nextEpoch=nextGraph && generationLoadIdentity(nextGraph);
-            if (graph!==nextGraph || root!==nextRoot || epoch!==nextEpoch || app.configuringGraph) {
+            const nextOwner = exhibitionMarker(nextGraph)?.layout === 'four-tabs-v2'
+                ? workflowRunOwner(app, nextGraph) : nextGraph;
+            if (graph!==nextGraph || root!==nextRoot || epoch!==nextEpoch || owner!==nextOwner || app.configuringGraph) {
                 mounted?.dispose();mounted=null;
                 if(root)delete root.dataset.cnlImageStage;
                 tabs?.remove();tabs=null;
                 restorePanel?.();
                 restorePanel = null;
-                graph=nextGraph;root=nextRoot;epoch=nextEpoch;selected=null;
+                graph=nextGraph;root=nextRoot;epoch=nextEpoch;owner=nextOwner;selected=null;
             }
             if(!root || marker?.version!==1 || app.configuringGraph)return;
             const badge=marker.kind==='badge';
@@ -1022,7 +1040,7 @@ app.registerExtension({
                         tab.id = root.id + '-' + value;
                         tab.setAttribute('aria-controls', root.id);
                     }
-                    tab.onclick=()=>{visited.set(graph,value);sync();};
+                    tab.onclick=()=>{visited.set(owner,value);sync();};
                 }
                 tabs.onkeydown=event=>{
                     const active=[...tabs.children].indexOf(document.activeElement);
@@ -1032,7 +1050,7 @@ app.registerExtension({
                     event.preventDefault();tabs.children[index].click();tabs.children[index].focus();
                 };
             }
-            const stage=badge?root.querySelector('[role="tab"][aria-selected="true"][data-tab-id]')?.dataset.tabId:visited.get(graph) || 'build';
+            const stage=badge?root.querySelector('[role="tab"][aria-selected="true"][data-tab-id]')?.dataset.tabId:visited.get(owner) || 'build';
             if (stage !== selected || mounted && !mounted.panel.isConnected) {
                 mounted?.dispose();mounted=null;
                 selected=stage;

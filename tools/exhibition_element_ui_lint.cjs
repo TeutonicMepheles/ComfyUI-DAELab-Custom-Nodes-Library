@@ -2,7 +2,7 @@
 // Requires Playwright and local ComfyUI. COMFY_URL defaults to http://127.0.0.1:8000.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 
 const base = new URL(process.env.COMFY_URL || 'http://127.0.0.1:8000');
@@ -11,7 +11,10 @@ const readWorkflow = (file, name) => JSON.parse(readFileSync(
     file || path.join(__dirname, '..', 'user', 'default', 'workflows', name), 'utf8').replace(/^\uFEFF/, ''));
 const workflow = readWorkflow(process.env.CNL_EXHIBITION_WORKFLOW, 'CNL-展厅设计-分割独立描述版.json');
 const badgeWorkflow = readWorkflow(process.env.CNL_BADGE_WORKFLOW, 'CNL-徽章设计-v8.8.json');
-const exhibitionV2 = readWorkflow(process.env.CNL_EXHIBITION_V2_WORKFLOW, 'CNL-展厅设计-AppMode-v2.json');
+const configuredV2Workflow = process.env.CNL_EXHIBITION_V2_WORKFLOW;
+const v2WorkflowPath = configuredV2Workflow || path.join(
+    __dirname, '..', 'user', 'default', 'workflows', 'CNL-展厅设计-AppMode-v2.json',
+);
 // Provide deterministic image bytes without uploading anything or needing local assets.
 const imageNames = new Set([
     ...workflow.nodes.filter(node => [674, 735].includes(node.id)),
@@ -619,7 +622,9 @@ async function checkBadgeStageTabs(page) {
 }
 
 async function checkExhibitionV2(page) {
-    await openAppMode(page, exhibitionV2);
+    assert.ok(existsSync(v2WorkflowPath),
+        'The v2 workflow is unavailable. Set CNL_EXHIBITION_V2_WORKFLOW to the delivered template path.');
+    await openAppMode(page, readWorkflow(v2WorkflowPath));
     const root = page.getByTestId('linear-widgets');
     const labels = ['效果图生成', '局部修改', '元素抠图', '转视角'];
     const tabs = page.getByRole('tablist', { name: '展厅阶段' });
@@ -828,7 +833,11 @@ async function lint() {
         await checkExhibitionStages(page);
         await toggleAppMode(page);
         await checkBadge(page);
-        await checkExhibitionV2(page);
+        if (configuredV2Workflow || existsSync(v2WorkflowPath)) {
+            await checkExhibitionV2(page);
+        } else {
+            console.log('SKIP UI-LINT-04 新版展厅：设置 CNL_EXHIBITION_V2_WORKFLOW 后可运行四页检查。');
+        }
         assert.equal(submissions, 0, 'UI lint must not attempt generation.');
     } finally {
         await browser.close();

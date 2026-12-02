@@ -7,7 +7,7 @@ import { bindCreativeButton } from './vendor/generation-ui-shared/creative_butto
 export function createReferenceImageCard({
     sourceNode, fold, live, imageURL, uploadImage, setImage,
     classPrefix = 'cnl-expo', title = '参考图配置', imageLabel = '空间原图',
-    allowDownload = true, allowDrop = true,
+    allowDownload = true, allowDrop = true, allowClear = false, verifySelection = false,
 }) {
     const card = document.createElement('section');
     card.className = `${classPrefix}-original`;
@@ -44,6 +44,8 @@ export function createReferenceImageCard({
         onUpload: () => file.click(), onDownload: allowDownload ? downloadImage : null,
     });
     const { browse, upload, filename, download } = toolbar;
+    const clear = allowClear ? button('移除', actions, () => selectImage('')) : null;
+    const releaseClear = clear ? bindCreativeButton(clear) : null;
     const frame = make('div', '', body);
     frame.className = `${classPrefix}-reference-frame`;
     const preview = make('img', '', frame);
@@ -61,7 +63,7 @@ export function createReferenceImageCard({
         link.click();
     }
     const gallery = createReferenceImageGallery({
-        make, button, sourceNode, imageWidget: widget, live: available, select: selectImage, imageURL, opener: () => browse,
+        make, button, sourceNode, imageWidget: widget, live: available, select: chooseImage, imageURL, opener: () => browse,
     });
     const releaseHeading = bindCreativeButton(heading);
 
@@ -72,17 +74,33 @@ export function createReferenceImageCard({
         setImage(value);
         update();
     }
-    async function uploadFile(blob) {
-        if (!available() || !blob) return;
+    function chooseImage(value) {
+        if (verifySelection) void replaceImage(() => value);
+        else selectImage(value);
+    }
+
+    async function replaceImage(readImage, uploading = false) {
+        if (!available()) return;
         const node = sourceNode();
         const previous = widget()?.value;
         const request = {};
         pending = request;
         const current = () => pending === request && available() && sourceNode() === node && widget()?.value === previous;
-        status.textContent = '正在上传…';
+        status.textContent = uploading ? '正在上传…' : '正在校验图片…';
         update();
         try {
-            const value = await uploadImage(blob);
+            const value = await readImage();
+            if (!current()) return;
+            if (verifySelection) {
+                const selection = normalizeImageSelection(value);
+                if (!selection) throw new Error('未收到有效图片，请重新选择。');
+                status.textContent = '正在校验图片…';
+                const candidate = new Image();
+                candidate.src = imageURL(buildImageViewPath(selection));
+                try { await candidate.decode(); }
+                catch { throw new Error('图片无法读取，已保留原图。'); }
+                if (!candidate.naturalWidth) throw new Error('图片无法读取，已保留原图。');
+            }
             if (current()) selectImage(value);
         } catch (error) {
             if (current()) status.textContent = error.message;
@@ -96,7 +114,7 @@ export function createReferenceImageCard({
     file.onchange = () => {
         const blob = file.files[0];
         file.value = '';
-        void uploadFile(blob);
+        if (blob) void replaceImage(() => uploadImage(blob), true);
     };
     if (allowDrop) frame.ondragover = event => {
         if (!available()) return;
@@ -109,10 +127,10 @@ export function createReferenceImageCard({
         event.stopPropagation();
         delete frame.dataset.drag;
         const blob = event.dataTransfer?.files[0];
-        if (blob) void uploadFile(blob);
+        if (blob) void replaceImage(() => uploadImage(blob), true);
         else {
             const selection = localImageFromDrop(event.dataTransfer, location.href, ['input']);
-            if (selection) selectImage([selection.subfolder, selection.filename].filter(Boolean).join('/'));
+            if (selection) chooseImage([selection.subfolder, selection.filename].filter(Boolean).join('/'));
         }
     };
     function showPreview() {
@@ -129,6 +147,7 @@ export function createReferenceImageCard({
         browse.disabled = !available();
         if (!available() && gallery.dialog.open) gallery.dialog.close();
         const selection = normalizeImageSelection(widget()?.value);
+        if (clear) clear.disabled = !available() || (!selection && !pending);
         const name = selection?.filename || '';
         const fullName = selection ? [selection.subfolder, name].filter(Boolean).join('/') : '';
         if (filename.textContent !== name) filename.textContent = name;
@@ -145,10 +164,22 @@ export function createReferenceImageCard({
     return {
         element: card,
         update,
+        snapshot() {
+            const value = widget()?.value;
+            const selection = normalizeImageSelection(value);
+            if (!available() || (!selection && !pending)) return { pending: false, value: '' };
+            const url = selection ? imageURL(buildImageViewPath(selection)) : '';
+            const current = (preview.getAttribute('src') ?? '') === url;
+            return {
+                pending: Boolean(pending || (selection && (!current || !preview.complete))),
+                value: current && preview.naturalWidth && typeof value === 'string' ? value : '',
+            };
+        },
         dispose() {
             pending = null;
             gallery.dialog.close();
             releaseHeading();
+            releaseClear?.();
             toolbar.dispose();
             card.remove();
         },

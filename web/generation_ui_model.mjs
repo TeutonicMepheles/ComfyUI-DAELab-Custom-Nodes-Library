@@ -26,6 +26,12 @@ export function changeGenerationGraph(graph, change, captureHistory) {
     }
 }
 
+// The host can reuse its root graph when activating a different workflow tab.
+export function workflowRunOwner(app, graph) {
+    const workflow = app.extensionManager?.workflow?.activeWorkflow;
+    return workflow?.changeTracker ?? workflow ?? graph;
+}
+
 // App Mode can detach the canvas that normally forwards graph changes to history.
 export function captureGenerationHistory(app, graph) {
     if (app.isGraphReady === false || app.rootGraph !== graph) return;

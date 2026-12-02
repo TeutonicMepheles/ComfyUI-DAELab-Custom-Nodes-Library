@@ -136,15 +136,30 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         if (fold) fold.setCollapsed(!fold.collapsed(true));
     };
     releases.push(bindCreativeButton(advanced));
+    const v2 = graph.extra?.daelabExhibitionUiV1?.layout === 'four-tabs-v2';
     const reference = createExhibitionReferenceCard({
         sourceNode: () => graph.getNodeById(674),
         fold: generationFold(graph, 'exhibition.reference', captureHistory),
         live, imageURL, uploadImage, setImage: setReferenceImage,
-        title: '底图选择',
+        title: v2 ? '空间参考图' : '底图选择',
         imageLabel: '空间参考图',
         allowDownload: false,
-        allowDrop: false,
+        allowDrop: v2,
+        allowClear: v2, verifySelection: v2,
     });
+
+    const otherReference = v2 ? createExhibitionReferenceCard({
+        sourceNode: () => {
+            const node = graph.getNodeById(735);
+            return node?.type === 'LoadImage' ? node : null;
+        },
+        fold: generationFold(graph, 'exhibition.otherReference', captureHistory),
+        live, imageURL, uploadImage, setImage: value => setReferenceImage(value, 735),
+        title: '其他参考图', imageLabel: '其他参考图',
+        allowDownload: false, allowClear: true, verifySelection: true,
+    }) : null;
+    const referenceRow = v2 ? element('section', 'cnl-expo-original cnl-expo-reference-pair') : reference.element;
+    if (otherReference) referenceRow.append(reference.element, otherReference.element);
 
     // The native App Mode widget rows must remain children of their Vue-owned root.
     const featureEnd = element('div', 'cnl-expo-card-end');
@@ -171,7 +186,9 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         return input;
     }
 
-    const groups = GROUPS.filter(([key]) => key !== 'region' || !graph.extra?.daelabExhibitionUiV1?.build?.independentLocalEdit);
+    const groups = v2
+        ? [['template', '主题模板', []], ['people', '人物参考', null]]
+        : GROUPS.filter(([key]) => key !== 'region' || !graph.extra?.daelabExhibitionUiV1?.build?.independentLocalEdit);
     const controls = groups.map(([key, label, children]) => {
         const chip = element('div', 'cnl-expo-chip');
         const toggle = makeSwitch(key, label + '启用', checked => {
@@ -205,7 +222,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
     const advancedRow = element('div', 'cnl-expo-advanced-row');
     advancedRow.append(advanced);
     const ownedRows = [
-        [reference.element, 'original'], [featureHeading, 'features-heading'], [bar, 'features'],
+        [referenceRow, 'original'], [featureHeading, 'features-heading'], [bar, 'features'],
         [options, 'options'], [featureEnd, 'features-end'],
         [methodsRow, 'element-methods'], [advancedRow, 'element-fold'],
     ];
@@ -244,7 +261,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         const selected = savedSection();
         const enabled = key => values.get(IDS[key]) === true;
         const expanded = key => selected === key && enabled(key);
-        const elementOpen = expanded('element');
+        const elementOpen = !v2 && expanded('element');
         const method = enabled('sam') ? 'sam' : enabled('rmbg') ? 'rmbg' : 'original';
         if (elementOpen && method === 'sam') {
             const collector = graph.getNodeById(741);
@@ -270,6 +287,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         const imageRow = [...byKey.entries()].find(([key]) => key.endsWith(':674:image'))?.[1];
         assign(imageRow, 'original', true);
         reference.update();
+        otherReference?.update();
         const localizedLabels = new Set();
         function localize(row, localized) {
             const label = row.querySelector('[data-testid="builder-widget-label"]');
@@ -282,7 +300,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         }
         for (const [key, row] of byKey) {
             const group = detailGroup(key);
-            if (group) assign(row, 'detail', !expanded(group[0]) || (group[1] && !enabled(group[1])));
+            if (group) assign(row, 'detail', (v2 && group[0] !== 'template') || !expanded(group[0]) || (group[1] && !enabled(group[1])));
             const [id, widget] = key.split(':').slice(-2);
             const field = id + ':' + widget;
             // The 3D tool owns camera interaction. Its backing widgets remain in the graph.
@@ -324,12 +342,22 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
 
     return {
         update,
+        referenceSnapshot() {
+            const values = new Map(hierarchy.getState().map(item => [item.id, item.value]));
+            return {
+                space: reference.snapshot(),
+                other: otherReference?.snapshot(),
+                theme: values.get(IDS.template) === true,
+                people: values.get(IDS.people) === true,
+            };
+        },
         dispose() {
             clearRows();
             restoreLabels();
             root.removeAttribute(WORKSPACE);
             releases.forEach(release => release());
             reference.dispose();
+            otherReference?.dispose();
             for (const [node] of ownedRows) node.remove();
         },
     };

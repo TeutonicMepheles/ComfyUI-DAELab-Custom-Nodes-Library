@@ -160,3 +160,28 @@ export function verifyExhibitionPrompt(prompt, node, config, connections = [], i
         }
     }
 }
+
+export function selectExhibitionPromptOutput(prompt, outputId, requiredNodeId) {
+    const output = prompt?.output;
+    const target = String(outputId);
+    if (output?.[target]?.class_type !== 'PreviewImage') {
+        throw new Error('展厅结果节点缺失或停用：' + target);
+    }
+    const selected = new Set();
+    const pending = [target];
+    while (pending.length) {
+        const id = pending.pop();
+        if (selected.has(id)) continue;
+        selected.add(id);
+        for (const value of Object.values(output[id].inputs ?? {})) {
+            if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' &&
+                Number.isInteger(value[1]) && Object.hasOwn(output, value[0])) {
+                pending.push(value[0]);
+            }
+        }
+    }
+    if (!selected.has(String(requiredNodeId))) {
+        throw new Error('展厅结果未连接到本页运行节点：' + target);
+    }
+    return Object.fromEntries(Object.entries(output).filter(([id]) => selected.has(id)));
+}

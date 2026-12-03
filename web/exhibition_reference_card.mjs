@@ -1,13 +1,15 @@
 import { buildImageViewPath, normalizeImageSelection } from './app_mode_load_image_preview_model.mjs';
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { localImageFromDrop } from './badge_image_drop_87.mjs';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=20261120-dialog-focus';
+import { imageWidgetValue, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
+import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
+import { attachPreviewResize } from './preview_resize.mjs';
 
 export function createReferenceImageCard({
     sourceNode, fold, live, imageURL, uploadImage, setImage,
     classPrefix = 'cnl-expo', title = '参考图配置', imageLabel = '空间原图',
-    allowDownload = true, allowDrop = true, allowClear = false, verifySelection = false,
+    allowDownload = true, allowDrop = true, allowClear = false, verifySelection = false, previewHeight,
 }) {
     const card = document.createElement('section');
     card.className = `${classPrefix}-original`;
@@ -42,15 +44,17 @@ export function createReferenceImageCard({
     const toolbar = createReferenceImageToolbar({
         make, button, parent: actions, onBrowse: () => gallery.open(),
         onUpload: () => file.click(), onDownload: allowDownload ? downloadImage : null,
+        onClear: allowClear ? () => selectImage('') : null,
     });
-    const { browse, upload, filename, download } = toolbar;
-    const clear = allowClear ? button('移除', actions, () => selectImage('')) : null;
-    const releaseClear = clear ? bindCreativeButton(clear) : null;
+    const { browse, upload, filename, download, clear } = toolbar;
     const frame = make('div', '', body);
     frame.className = `${classPrefix}-reference-frame`;
     const preview = make('img', '', frame);
     preview.alt = imageLabel;
     const missing = make('span', '', frame);
+    const resize = previewHeight && attachPreviewResize(frame, {
+        label: '调整' + imageLabel + '预览高度', live: available, setting: previewHeight,
+    });
     const status = make('div', '', body);
     status.className = `${classPrefix}-reference-status`;
     status.setAttribute('role', 'status');
@@ -126,12 +130,11 @@ export function createReferenceImageCard({
         event.preventDefault();
         event.stopPropagation();
         delete frame.dataset.drag;
+        const selection = sourceRef(localImageFromDrop(event.dataTransfer, location.href));
         const blob = event.dataTransfer?.files[0];
-        if (blob) void replaceImage(() => uploadImage(blob), true);
-        else {
-            const selection = localImageFromDrop(event.dataTransfer, location.href, ['input']);
-            if (selection) chooseImage([selection.subfolder, selection.filename].filter(Boolean).join('/'));
-        }
+        if (selection) chooseImage(selection.type === 'input'
+            ? [selection.subfolder, selection.filename].filter(Boolean).join('/') : imageWidgetValue(selection));
+        else if (blob) void replaceImage(() => uploadImage(blob), true);
     };
     function showPreview() {
         preview.hidden = !preview.naturalWidth;
@@ -160,6 +163,7 @@ export function createReferenceImageCard({
             else preview.removeAttribute('src');
         }
         showPreview();
+        resize?.update();
     }
     return {
         element: card,
@@ -179,7 +183,7 @@ export function createReferenceImageCard({
             pending = null;
             gallery.dialog.close();
             releaseHeading();
-            releaseClear?.();
+            resize?.dispose();
             toolbar.dispose();
             card.remove();
         },

@@ -185,3 +185,10 @@ export function selectExhibitionPromptOutput(prompt, outputId, requiredNodeId) {
     }
     return Object.fromEntries(Object.entries(output).filter(([id]) => selected.has(id)));
 }
+
+export function saveExhibitionResult(output, outputId, prefix) {
+    const target = output?.[String(outputId)];
+    if (target?.class_type !== 'PreviewImage') return;
+    target.class_type = 'SaveImage';
+    target.inputs.filename_prefix = prefix;
+}

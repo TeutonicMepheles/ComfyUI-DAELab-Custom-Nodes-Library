@@ -6,8 +6,8 @@ import { badgeText } from './badge_ui_text.mjs?v=20260917-region-2';
 import { createRegionEditor87, REGION_EDITOR_CSS } from './badge_region_editor_87.mjs?v=20260917-inline-1';
 import { refinedBadge87, setLocalTargetSize87 } from './badge_refinement_87.mjs?v=20261119-model-matching';
 import { isBadge88, usesLocalMaterials88, localMaterialNodeId88, previewLocalMaterials88 } from './badge_local_material_88_model.mjs?v=20260917-target87-1';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs';
-import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=20261119-badge-base';
+import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
+import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=compact-reference';
 import { uploadBadgeImage } from './badge_image_upload.mjs?v=20260916-content-1';
 import { generateColorSelectionSource } from './badge_color_source.mjs';
 import { syncBadgeMediaScope87 } from './badge_media_scope_87.mjs';
@@ -15,7 +15,8 @@ import { generateGptColorMap87 } from './badge_color_map_87.mjs?v=20261119-model
 import { decorateExclusivePair } from './badge_exclusive_pair.mjs';
 import { syncPolygonTarget87 } from './badge_polygon_target_87.mjs?v=20260911-results';
 import { localTargets87, selectLocalSource87, setExistingTarget87, enterLocalStage87, selectGeneratedTarget87 } from './badge_result_target_87.mjs?v=20260917-drop-1';
-import { generatedImageFromDrop87 } from './badge_image_drop_87.mjs?v=20260917-drop-1';
+import { generatedImageFromDrop87, localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
+import { imageWidgetValue, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { createResultPicker87 } from './badge_result_picker_87.mjs?v=20260916-content-1';
 import { drawSelectionMask } from './badge_selection_render.mjs';
 import { app } from '/scripts/app.js';
@@ -28,7 +29,8 @@ import { normalizeImageSelection, buildImageViewPath } from './app_mode_load_ima
 import { previewPixels } from './badge_build_preview_model.mjs';
 import { attachMaterialStrip } from './badge_material_strip.mjs?v=20260917-target87-1';
 import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261119-height-list';
-import { attachReferenceResize } from './badge_reference_resize.mjs?v=20261119-height-list';
+import { attachReferenceResize } from './badge_reference_resize.mjs?v=20261202-preview-resize';
+import { previewHeightSetting } from './preview_resize.mjs';
 import { createHeightBoard } from './badge_height_board.mjs?v=20261119-height-list';
 import { run as runPrototype, getPrototypeSession } from './badge_app_prototype.js?v=20261119-build-menu';
 import { stageSnapshot, isPromptOnlyBuild, initializePromptOnlyBuild } from './badge_generation_model.mjs?v=20261119-model-matching';
@@ -117,6 +119,7 @@ function mount(graph, root, tabId = 'build') {
     const baseCard = merged ? createReferenceImageCard({
         sourceNode: baseNode,
         fold: generationFold(graph, 'badge.baseImage', captureHistory),
+        previewHeight: previewHeightSetting(graph, 'badge.base', captureHistory),
         live,
         imageURL: path => api.apiURL(path),
         uploadImage: blob => uploadBadgeImage(api, blob),
@@ -131,7 +134,7 @@ function mount(graph, root, tabId = 'build') {
         title: '底图选择',
         imageLabel: '底图',
         allowDownload: false,
-        allowDrop: false,
+        verifySelection: true,
     }) : null;
     let referenceOpen = true;
     const referenceHeading = refined && !merged ? button(badgeText(local ? 'refinement.local_image' : 'refinement.reference'), element, () => {
@@ -298,6 +301,15 @@ function mount(graph, root, tabId = 'build') {
                 latestUpload = null; file.value = ''; uploadButton.disabled = false;
                 selectGeneratedTarget87(graph, image, getPrototypeSession(graph, 'local'), {allowHistorical: true});
                 colorPicker.close(); gallery.close(); state.sourceKey = ''; update();
+                return;
+            }
+        }
+        if (!local) {
+            const image = sourceRef(localImageFromDrop(e.dataTransfer, location.href));
+            const target = sourceNode(), widget = imageWidget();
+            if (image && target && widget && isNodeAvailableInAppMode(target)) {
+                saveReferenceImage(target, widget, imageWidgetValue(image));
+                update();
                 return;
             }
         }
@@ -1114,10 +1126,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     [data-badge-build="1"] > [data-daelab-app-layout-owned="panel"],
     [data-badge-build="1"] > [data-daelab-badge-prototype], [${HIDDEN}] { display:none!important; }
     .badge-build-workspace {flex:none;min-width:0;padding:8px;background:#1b2024;color:#e4eaee;}
-    .badge-reference-resize {height:14px;margin:3px -8px -8px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none;user-select:none;border-radius:3px;}
-    .badge-reference-resize::after {content:'';width:48px;height:4px;border-radius:9px;background:#65747f;}
-    .badge-reference-resize:hover,.badge-reference-resize[data-dragging],.badge-reference-resize:focus-visible {background:#2d4555;outline:1px solid #62a7d7;outline-offset:-1px;}
-    .badge-reference-resize:hover::after,.badge-reference-resize[data-dragging]::after {background:#80bfff;}
+    .badge-reference-resize {margin:3px 0 -8px;}
     [data-badge-build="1"] > [data-daelab-app-layout-owned="tabs"]:not([data-badge-ui]) {position:sticky;top:0;z-index:12;background:#171717;}
     [data-badge-build="1"] > .badge-build-workspace {position:sticky;top:var(--badge-tabs-height,48px);z-index:11;box-shadow:0 3px 8px #0005;}
     .badge-build-base-prompt {display:block;width:100%;box-sizing:border-box;margin-bottom:10px;font-size:14px;font-weight:600;}
@@ -1250,6 +1259,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-material-strip button:focus-visible {outline:2px solid #80bfff;outline-offset:2px;}
     .badge-build-image {height:clamp(100px,27vh,300px);display:flex;align-items:center;justify-content:center;background:repeating-conic-gradient(#282d32 0% 25%,#343b42 0% 50%) 50% / 18px 18px;border:1px dashed #65747f;border-radius:8px;overflow:hidden;}
     .badge-build-image canvas {width:100%;height:100%;object-fit:contain;}
+    .badge-build-image[data-cnl-preview-sized] {height:var(--cnl-preview-height);}
     .badge-build-image [hidden],.badge-build-workspace [hidden] {display:none!important;}
     .badge-local-options .badge-exclusive-pair,.badge-color-source .badge-exclusive-pair,.badge-build-workspace .badge-target-source {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:480px;box-sizing:border-box;gap:3px;padding:4px;border:1px solid #86969f;border-radius:999px;background:#c4cdd2;overflow:visible;}
     .badge-build-workspace .badge-target-source {margin:2px 0 10px;}
@@ -1302,7 +1312,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     [data-refined-reference][data-reference-open="false"] > :not(.badge-local-block-heading) {display:none!important;}
     [data-refined-reference][data-reference-open="false"] > .badge-local-block-heading {padding-bottom:0;}
     [data-badge-build-split] > :is(.badge-base-original,.badge-feature-list) {
-        flex:none;min-width:0;margin:12px 8px 0;padding:12px;border:1px solid var(--badge-border);
+        flex:none;min-width:0;margin:12px 8px 0;padding:var(--cnl-app-section-padding);border:1px solid var(--badge-border);
         border-radius:12px;background:var(--badge-surface);color:var(--badge-text);
     }
     [data-badge-build-split] > .cnl-generation-panel {margin-top:12px;}
@@ -1322,11 +1332,15 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     }
     /* The App Mode host owns this widget and may remount its content on resize. */
     [data-badge-build-split] > [data-badge-build-list] {
-        order:-1;margin:0 8px;padding:0 12px 12px;
+        order:-1;margin:0 8px;padding:0 var(--cnl-app-section-padding) var(--cnl-app-section-padding);
         border:1px solid var(--badge-border);border-top:0;border-radius:0 0 12px 12px;
         background:var(--badge-surface);container-type:inline-size;
     }
-    [data-badge-build-split] > [data-badge-build-list] .lg-node-widgets {padding-inline:0;}
+    [data-badge-build-split] > [data-badge-build-list] > :has(> [data-testid="builder-widget-label"]) {padding-inline:0;}
+    [data-badge-build-split] > [data-badge-build-list] .lg-node-widgets {padding-inline:0;padding-block-end:0;}
+    [data-badge-build-split] > [data-badge-build-list] .lg-node-widget .col-span-2:has(.daelab-multi-color-mask-v1-panel) {
+        grid-column:1 / -1;
+    }
     [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel {overflow:visible!important;}
     [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel > :first-child {
         flex-wrap:wrap;height:auto!important;
@@ -1348,7 +1362,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
         display:flex;align-items:center;justify-content:space-between;width:100%;border:0;padding:0;
         background:transparent;color:var(--badge-text);text-align:left;cursor:pointer;
     }
-    [data-badge-build-split] .badge-base-reference-heading,.badge-feature-list > h3 {
+    .badge-feature-list > h3 {
         margin:0;font:600 var(--cnl-app-title-size)/1.5 var(--cnl-app-font)!important;
     }
     .badge-base-reference-heading::after {
@@ -1383,6 +1397,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
         z-index:11;padding:8px 0;background:var(--badge-surface);
     }
     .badge-feature-list[data-background-open] .badge-feature-content > .badge-build-workspace {position:static;}
+    .badge-feature-content .badge-reference-resize {margin-inline:0;}
     .badge-feature-content > .badge-height-board {padding:0;}
     .badge-feature-content .badge-build-bar > [role="status"]:empty {display:none;}
     [data-badge-refined-ui] .badge-local-block-start {margin-top:16px;}

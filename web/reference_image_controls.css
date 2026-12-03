@@ -2,7 +2,7 @@
     display:flex; align-items:center; gap:6px; flex:1; min-width:0;
 }
 .cnl-reference-toolbar > .cnl-reference-filename {
-    box-sizing:border-box; display:block; flex:1; min-width:0; padding:8px;
+    box-sizing:border-box; display:block; flex:1; min-width:0; min-height:36px; padding:8px;
     border:1px solid var(--badge-border, var(--border-color)); border-radius:6px;
     background:var(--badge-control, var(--comfy-input-bg)); color:var(--badge-muted, var(--descrip-text));
     font:400 var(--cnl-app-support-size, 12px)/1.5 var(--cnl-app-font, sans-serif);

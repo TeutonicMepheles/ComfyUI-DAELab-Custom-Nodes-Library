@@ -1,12 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, mergeResultImages, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { saveExhibitionResult, selectExhibitionPromptOutput } from '../web/exhibition_generation_model.mjs';
 
 const base = { filename:'base.png', subfolder:'fixture', type:'input' };
 const mask = { filename:'mask.png', subfolder:'fixture', type:'input' };
 const guide = { filename:'guide.png', subfolder:'fixture', type:'input' };
 const replacement = { filename:'cut.png', subfolder:'DAELab/Cutout', type:'output' };
 const dimensions = { width:640, height:480 };
+
+test('result history keeps the latest batch first without repeating references', () => {
+    assert.deepEqual(mergeResultImages([replacement, '../invalid.png'], [base, replacement]), [replacement, base]);
+});
+
+test('exhibition output saves to a durable file while retaining the preview node and image connection identity', () => {
+    const prompt = { output: {
+        1: { class_type: 'Transform', inputs: {} },
+        2: { class_type: 'PreviewImage', inputs: { images: ['1', 0] } },
+    } };
+    const selected = selectExhibitionPromptOutput(prompt, 2, 1);
+    saveExhibitionResult(selected, 2, 'DAELab/Camera');
+    assert.deepEqual(selected[2], { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'DAELab/Camera' } });
+});
 const profile = {
     provider: 'matched-provider',
     execution: {
@@ -82,7 +97,9 @@ test('cutout paths execute independently and require a positive target', () => {
     assert.throws(()=>compileCutout({base,mode:'sam',draft,...dimensions}),/框选/);
     draft.boxes=[{start:[.75,.5],end:[.25,.25],negative:false}];
     const sam=compileCutout({base,mode:'sam',draft,...dimensions});
-    assert.deepEqual(JSON.parse(sam['3'].inputs.bboxes)[0],{id:'box-0',x1:160,y1:120,x2:480,y2:240});
+    assert.equal(sam['3'].class_type, 'SAM3InteractiveCollector');
+    assert.deepEqual(JSON.parse(sam['3'].inputs.multi_prompts_store)[0].positive_boxes,
+        [{id:'box-0',x1:160,y1:120,x2:480,y2:240}]);
     assert.ok(Object.values(sam).every(n=>!['RMBG','OpenAIGPTImageNodeV2'].includes(n.class_type)));
     assert.equal(sam['6'].inputs.background,'Alpha');
 });

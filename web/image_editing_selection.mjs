@@ -265,6 +265,12 @@ export function createSelectionEditor(canvas, { update, sample }) {
         ['pointercancel',() => { hideBrushOutline(); end(); }],['contextmenu',event=>event.preventDefault()],
     ]) canvas.addEventListener(name,callback,{signal:events.signal});
 
+    const resize = new ResizeObserver(() => {
+        hideBrushOutline();
+        draw();
+    });
+    resize.observe(canvas);
+
     return {
         draw,
         setImage(next) {
@@ -273,7 +279,12 @@ export function createSelectionEditor(canvas, { update, sample }) {
             editing = null;
             image = next;
             colorMask = null;
-            if (next) { canvas.width = next.naturalWidth; canvas.height = next.naturalHeight; draw(); }
+            if (next) {
+                canvas.width = next.naturalWidth;
+                canvas.height = next.naturalHeight;
+                canvas.style.setProperty('--cnl-preview-aspect', canvas.width / canvas.height);
+                draw();
+            }
         },
         setView(next, nextTool, size) {
             if (tool !== nextTool || brushSize !== size) hideBrushOutline();
@@ -309,6 +320,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
             sc.putImageData(data,0,0);
             return {mask:selection, guide,width,height};
         },
-        dispose() { events.abort(); brushOutline.remove(); loupe.dispose(); },
+        dispose() { events.abort(); resize.disconnect(); brushOutline.remove(); loupe.dispose(); },
     };
 }

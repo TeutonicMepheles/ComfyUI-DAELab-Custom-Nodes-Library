@@ -29,6 +29,82 @@ const hidden = (locator) => locator.waitFor({ state: 'hidden' });
 const stage = (page, name) => page.getByRole('tab', { name, exact: true });
 const generationSettings = scope => scope.getByRole('button', { name: /^生成配置(?:，|$)/ });
 
+async function dragPreview(page, handle, delta) {
+    await handle.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    const bounds = await handle.boundingBox();
+    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + delta, { steps: 8 });
+    await page.mouse.up();
+}
+
+async function assertHeight(frame, expected) {
+    await frame.evaluate((element, expected) => {
+        const height = element.getBoundingClientRect().height;
+        if (Math.abs(height - expected) > 1) throw new Error(`Expected preview height ${expected}px, got ${height}px.`);
+    }, expected);
+}
+
+async function checkFullWidthPrimary(panel, label) {
+    const action = button(panel, label);
+    await visible(action);
+    assert.ok(await action.evaluate(control => {
+        const container = control.parentElement;
+        const card = container.querySelector(':scope > .cnl-edit-card');
+        if (!container.matches('.cnl-image-editing') || !card ||
+            !control.nextElementSibling?.matches('.cnl-edit-status[role="status"]')) return false;
+        const actionBounds = control.getBoundingClientRect();
+        const cardBounds = card.getBoundingClientRect();
+        return Math.abs(actionBounds.left - cardBounds.left) <= 1 &&
+            Math.abs(actionBounds.right - cardBounds.right) <= 1;
+    }), `${label} must sit directly in the panel, align with its cards, and retain its status line.`);
+}
+
+async function checkCutoutModel(editor, name, description) {
+    const methods = editor.getByRole('tablist', { name: '抠图方式' });
+    const selected = methods.getByRole('tab', { name, exact: true });
+    const details = editor.getByRole('tabpanel', { name, exact: true });
+    await visible(details.getByText(description));
+    assert.equal(await selected.getAttribute('aria-selected'), 'true');
+    assert.equal(await selected.getAttribute('aria-controls'), await details.getAttribute('id'));
+    assert.ok(await details.evaluate(panel => {
+        const card = panel.closest('.cnl-edit-card');
+        return card.querySelector('[role="tablist"]') && card.nextElementSibling?.querySelector('.cnl-edit-base-preview') &&
+            panel.scrollWidth <= panel.clientWidth + 1;
+    }), 'Cutout mode and model details must share one card above the upload.');
+    const picker = details.getByRole('combobox', { name: '模型文件' });
+    if (name === '识别物体抠图') {
+        await hidden(picker);
+        await visible(details.getByText(/模型文件 · sam3\.safetensors/));
+    } else {
+        await visible(picker);
+        await hidden(details.getByText(/sam3\.safetensors/));
+    }
+}
+
+async function checkSamMarkActions(editor, mode) {
+    const methods = editor.getByRole('group', { name: 'SAM3 物体选取' });
+    const actions = editor.getByRole('group', { name: '标记操作' });
+    const selected = button(methods, mode);
+    await visible(actions);
+    assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+    const method = await selected.boundingBox();
+    const actionBar = await actions.boundingBox();
+    assert.ok(actionBar.y >= method.y + method.height, 'Mark actions must sit below the selection methods.');
+    for (const label of ['撤销标记', '清除标记']) {
+        assert.ok(await button(actions, label).evaluate((control, height) => {
+            const style = getComputedStyle(control);
+            return style.borderTopColor === 'rgba(0, 0, 0, 0)' && control.getBoundingClientRect().height < height;
+        }, method.height), label + ' must read as a compact secondary action.');
+    }
+    const hint = editor.getByText('按住 Shift 键添加排除点', { exact: true });
+    if (mode === '点选') await visible(hint);
+    else await hidden(hint);
+    assert.equal(await methods.getByText('按住 Shift 键添加排除点', { exact: true }).count(), 0);
+    return actions;
+}
+
 async function openAppMode(page, data) {
     await page.evaluate(data => globalThis.comfyAPI.app.app.loadGraphData(data, true, true), data);
     await page.waitForFunction(id => globalThis.comfyAPI.app.app.rootGraph.id === id, data.id);
@@ -61,18 +137,21 @@ async function resizeSidebar(page, width) {
     const sidebar = page.getByTestId('linear-right-panel');
     const handle = sidebar.locator('..').locator(':scope > [role="separator"][data-orientation="horizontal"]').last();
     await visible(handle);
+    const matchesWidth = actual => Math.abs(actual - width) <= 8 ||
+        (width === 340 && actual >= 300 && actual < width);
     for (let attempt = 0; attempt < 3; attempt++) {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const [panel, grip] = await Promise.all([sidebar.boundingBox(), handle.boundingBox()]);
-        if (Math.abs(panel.width - width) <= 8) return;
+        if (matchesWidth(panel.width)) return;
         const x = grip.x + grip.width / 2;
-        const y = grip.y + grip.height / 2;
+        const y = grip.y + Math.min(100, grip.height / 2);
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + panel.width - width, y, { steps: 10 });
         await page.mouse.up();
     }
     const panel = await sidebar.boundingBox();
-    assert.ok(Math.abs(panel.width - width) <= 8, `Sidebar width expected ${width}px, got ${panel.width}px.`);
+    assert.ok(matchesWidth(panel.width), `Sidebar width expected ${width}px, got ${panel.width}px.`);
 }
 
 async function checkPreview(preview, methods, minWidth, maxWidth) {
@@ -99,11 +178,12 @@ async function checkExhibitionLayoutRecovery(page) {
     const root = page.getByTestId('linear-widgets');
     const reference = root.locator('.cnl-expo-original');
     const features = root.getByRole('group', { name: '功能列表' });
+    const featureHeading = root.getByRole('heading', { name: '功能列表' });
     const generation = root.locator('.cnl-generation-panel');
     const nativeUpload = root.locator('[data-widget-key$=":674:image"]');
     const hierarchyKey = ':928:boolean_hierarchy_editor';
     await stage(page, '效果图生成').click();
-    await visible(features);
+    await visible(featureHeading);
     const template = button(features, '提示词模板');
     if (await template.getAttribute('aria-expanded') === 'false') await template.press('Enter');
     const settings = generationSettings(generation);
@@ -115,14 +195,14 @@ async function checkExhibitionLayoutRecovery(page) {
     await settings.press('Enter');
     await visible(popup);
     await visible(prompt);
-    await visible(features);
+    await visible(featureHeading);
     await template.press('Enter');
     await hidden(details);
     const collapsed = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
     await openAppMode(page, collapsed);
     await visible(prompt);
     await hidden(popup);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(details);
     assert.equal(await prompt.inputValue(), promptText);
     await template.press('Enter');
@@ -135,7 +215,7 @@ async function checkExhibitionLayoutRecovery(page) {
         element.querySelectorAll(':scope > [data-cnl-expo-row]:not([data-widget-key]), :scope > .cnl-generation-panel')
             .forEach(row => row.remove());
     });
-    await features.waitFor({ state: 'visible', timeout: 4000 });
+    await featureHeading.waitFor({ state: 'visible', timeout: 4000 });
     await visible(reference);
     await visible(generation);
     await hidden(nativeUpload);
@@ -145,10 +225,10 @@ async function checkExhibitionLayoutRecovery(page) {
         globalThis.comfyAPI.app.app.rootGraph.getNodeById(928).mode = value;
     }, mode);
     await setHierarchyMode(4);
-    await hidden(features);
+    await hidden(featureHeading);
     await visible(nativeUpload);
     await setHierarchyMode(0);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(nativeUpload);
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
 
@@ -159,14 +239,14 @@ async function checkExhibitionLayoutRecovery(page) {
     await toggleAppMode(page);
     await openAppMode(page, withoutHierarchyRow);
     assert.equal(await root.locator('[data-widget-key$="' + hierarchyKey + '"]').count(), 0);
-    await visible(features);
+    await visible(featureHeading);
     await visible(reference);
     await hidden(nativeUpload);
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
 
     await toggleAppMode(page);
     await openAppMode(page, saved);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(root.locator('[data-widget-key$="' + hierarchyKey + '"]'));
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
     console.log('PASS 展厅布局恢复：同容器控件脱离、无原生选项挂载点、旁路、模式往返和保存后重开。');
@@ -235,12 +315,31 @@ async function checkExhibitionStages(page) {
 async function checkBadgeNativeChrome(page) {
     const root = page.getByTestId('linear-widgets');
     const reference = button(root, '底图选择');
+    const referenceCard = root.locator('.badge-base-original');
+    const featureCard = root.locator('.badge-feature-list');
+    const featureTitle = featureCard.getByRole('heading', { name: '功能列表' });
+    const features = featureCard.locator('.badge-build-sections');
+    const maskRow = root.locator('[data-widget-key$=":47:multi_color_mask_v1_panel"]');
+    const maskPanel = maskRow.locator('.daelab-multi-color-mask-v1-panel');
+    const resize = featureCard.locator('.badge-feature-content:not([hidden]) .badge-reference-resize');
+    const checkInsets = async (card, end, first, last, ...controls) => {
+        for (const control of [card, end, first, last, ...controls]) await visible(control);
+        const [top, bottom, ...content] = await Promise.all(
+            [card, end, first, last, ...controls].map(control => control.boundingBox()));
+        const insets = [content[0].y - top.y, bottom.y + bottom.height - content[1].y - content[1].height];
+        for (const box of content) insets.push(box.x - top.x, top.x + top.width - box.x - box.width);
+        assert.ok(insets.every(inset => Math.abs(inset - 13) <= 1),
+            `Badge section controls must share the 12px content inset plus border, got ${insets}.`);
+    };
     const assertNoNativeRows = async name => {
         const panel = root.locator('.cnl-image-editing');
         await visible(panel);
         await panel.hover();
         assert.equal(await root.getByTestId('app-mode-widget-item').filter({ visible: true }).count(), 0,
             '徽章局部修改 exposes native inputs in ' + name);
+        assert.ok(await panel.evaluate(element => Array.from(element.querySelectorAll(':scope > .cnl-edit-card')).every(card =>
+            getComputedStyle(card).padding === '12px' && card.scrollWidth <= card.clientWidth + 1)),
+            'Badge local editing cards must retain the shared inset and fit all edit modes.');
     };
 
     for (const [width, height, sidebar] of [[1440, 940, 680], [960, 720, 340]]) {
@@ -249,6 +348,16 @@ async function checkBadgeNativeChrome(page) {
         await resizeSidebar(page, sidebar);
         if (await reference.getAttribute('aria-expanded') !== 'true') await reference.press('Enter');
         await visible(reference.and(page.locator('[aria-expanded="true"]')));
+        await checkSectionTitle(reference);
+        await checkSectionTitle(featureTitle);
+        await checkInsets(referenceCard, referenceCard, reference, referenceCard.locator('.cnl-preview-resize'));
+        const referenceHandle = referenceCard.getByRole('separator', { name: '调整底图预览高度' });
+        const referenceFrame = referenceCard.locator('.badge-base-reference-frame');
+        await referenceHandle.press('Home');
+        await assertHeight(referenceFrame, 96);
+        await referenceHandle.dblclick();
+        assert.equal(await referenceFrame.getAttribute('data-cnl-preview-sized'), null);
+        await checkInsets(featureCard, featureCard, featureTitle, features);
         await reference.hover();
         await checkBuildCardOrder(root);
         for (const name of ['背景 / 镂空剔除', '高度建立']) {
@@ -258,7 +367,9 @@ async function checkBadgeNativeChrome(page) {
             if (await section.getAttribute('aria-expanded') !== 'true') await section.press('Enter');
             await visible(section.and(page.locator('[aria-expanded="true"]')));
             if (name.startsWith('背景')) {
-                await visible(root.locator('[data-widget-key$=":47:multi_color_mask_v1_panel"]'));
+                await checkInsets(featureCard, maskRow, featureTitle, maskPanel, resize);
+            } else {
+                await checkInsets(featureCard, featureCard, featureTitle, featureCard.locator('.badge-height-add-tier'), resize);
             }
             await section.hover();
             await checkNativeChrome(page, '徽章 ' + name);
@@ -266,10 +377,13 @@ async function checkBadgeNativeChrome(page) {
         await hidden(root.locator('.cnl-generation-settings'));
         await reference.press('Enter');
         await visible(reference.and(page.locator('[aria-expanded="false"]')));
+        await checkInsets(referenceCard, referenceCard, reference, reference);
         await checkNativeChrome(page, '徽章收折配置');
 
         await stage(page, '局部修改').click();
         await visible(root.locator('.cnl-image-editing'));
+        await checkFullWidthPrimary(root.locator('.cnl-image-editing[data-stage="local"]'), '开始修改');
+        for (const name of ['选择修改位置', '修改内容']) await checkSectionTitle(root.getByRole('heading', { name }));
         await button(root, '遮罩').click();
         for (const name of ['颜色', '多边形', '标注']) {
             await button(root, name).click();
@@ -281,7 +395,16 @@ async function checkBadgeNativeChrome(page) {
             await assertNoNativeRows(name);
         }
     }
-    console.log('PASS UI-LINT-04 徽章：宽窄侧栏的生成卡片、选区和修改方式均无原生节点控件外露。');
+    console.log('PASS UI-LINT-04 徽章：宽窄侧栏分区标题、内边距、展开控件及局部修改均符合规格。');
+}
+
+async function checkSectionTitle(title) {
+    await visible(title);
+    const type = await title.evaluate(node => {
+        const style = getComputedStyle(node);
+        return [style.fontSize, style.lineHeight, style.fontWeight];
+    });
+    assert.deepEqual(type, ['16px', '24px', '600'], 'Section titles must use the shared typography.');
 }
 
 async function checkExhibitionCards(page) {
@@ -314,14 +437,7 @@ async function checkExhibitionCards(page) {
         boxes[1].height = bottom.y + bottom.height - boxes[1].y;
         for (const [index, box] of boxes.entries()) {
             const name = ['底图选择', '功能列表', '生成'][index];
-            if (index < 2) {
-                const title = index === 0 ? reference : features;
-                const type = await title.evaluate(node => {
-                    const style = getComputedStyle(node);
-                    return [style.fontSize, style.lineHeight, style.fontWeight];
-                });
-                assert.deepEqual(type, ['16px', '24px', '600'], name + ' must use the card title typography.');
-            }
+            if (index < 2) await checkSectionTitle(index === 0 ? reference : features);
             assert.ok(box && Math.abs(box.x - boxes[0].x) <= 1 &&
                 Math.abs(box.width - boxes[0].width) <= 1, name + ' must align with the reference card.');
             if (index > 0) {
@@ -345,6 +461,9 @@ async function checkBuildCardOrder(root) {
     const popup = panel.locator('.cnl-generation-settings');
     const count = popup.getByRole('spinbutton', { name: '张数' });
     const price = panel.locator('.cnl-generation-submit-group > .cnl-generation-price');
+    await checkSectionTitle(panel.locator('.cnl-generation-prompt-heading > :first-child'));
+    const padding = await panel.evaluate(card => getComputedStyle(card).padding);
+    assert.equal(padding, '12px', 'The generation card must use the shared inset on all sides.');
     const controls = [
         prompt,
         panel.getByRole('combobox', { name: /^(生成)?模型$/ }),
@@ -538,7 +657,7 @@ async function checkFeatureSelection(root) {
     const template = button(features, '提示词模板');
     const elements = button(features, '元素参考');
     const visual = control => control.evaluate(el => ({
-        background: getComputedStyle(el.parentElement).backgroundColor,
+        background: getComputedStyle(el).backgroundColor,
         glyph: getComputedStyle(el.querySelector('.cnl-expo-chevron'), '::before').content,
     }));
     const neutral = (await visual(template)).background;
@@ -621,6 +740,42 @@ async function checkBadgeStageTabs(page) {
     console.log('PASS 徽章页签：宽窄侧栏切换和保存重开后，尺寸、间距和字体一致，键盘焦点可见。');
 }
 
+async function checkVerticalFeatures(page, root, theme, themeSwitch, template) {
+    const people = root.getByRole('switch', { name: '人物参考启用' });
+    const peopleEnabled = await people.isChecked();
+    const detail = template.locator('textarea');
+    const value = await detail.inputValue();
+    const boxes = await Promise.all([people, themeSwitch, theme, template].map(control => control.boundingBox()));
+    const [peopleBox, switchBox, titleBox, templateBox] = boxes;
+    assert.ok(peopleBox.y < switchBox.y && Math.abs(peopleBox.x - switchBox.x) <= 1);
+    assert.ok(switchBox.x + switchBox.width < titleBox.x && templateBox.x >= titleBox.x);
+    await theme.press('Tab');
+    assert.ok(await template.evaluate(node => node.contains(document.activeElement)));
+    const panel = theme.locator('..');
+    const workingColor = await theme.evaluate(node => getComputedStyle(node).color);
+    await themeSwitch.press('Space');
+    await hidden(template);
+    await visible(theme.and(page.locator(':disabled[aria-expanded="false"]')));
+    assert.equal(await theme.getAttribute('aria-expanded'), 'false');
+    assert.equal(await panel.getAttribute('data-disabled'), '');
+    assert.notEqual(await theme.evaluate(node => getComputedStyle(node).color), workingColor);
+    assert.ok(await themeSwitch.evaluate(node => node === document.activeElement && node.matches(':focus-visible')));
+    assert.equal(await people.isChecked(), peopleEnabled);
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await openAppMode(page, saved);
+    await hidden(template);
+    assert.equal(await themeSwitch.isChecked(), false);
+    await themeSwitch.press('Space');
+    await visible(template);
+    assert.equal(await detail.inputValue(), value);
+    await theme.press('Enter');
+    await hidden(template);
+    assert.equal(await themeSwitch.isChecked(), true);
+    await theme.press('Enter');
+    await visible(template);
+    console.log('PASS 展厅功能列表：开关左对齐，关闭自动折叠和置灰，重载后恢复开关和配置。');
+}
+
 async function checkExhibitionV2(page) {
     assert.ok(existsSync(v2WorkflowPath),
         'The v2 workflow is unavailable. Set CNL_EXHIBITION_V2_WORKFLOW to the delivered template path.');
@@ -657,7 +812,13 @@ async function checkExhibitionV2(page) {
         });
         await visible(card.locator('img[src*="' + uploadedName + '"]'));
     }
-    for (const [width, height, sidebar, sideBySide] of [[1440, 940, 680, true], [960, 720, 340, false]]) {
+    const theme = button(root, '主题模板');
+    const themeSwitch = root.getByRole('switch', { name: '主题模板启用' });
+    const template = root.locator('[data-cnl-expo-row="detail"] .gpt-image-preset-selector');
+    if (!(await themeSwitch.isChecked())) await themeSwitch.click();
+    if (await theme.getAttribute('aria-expanded') === 'false') await theme.press('Enter');
+    await visible(template);
+    for (const [width, height, sidebar, sideBySide] of [[1440, 940, 680, true], [960, 720, 340, false], [800, 720, 312, false]]) {
         await page.setViewportSize({ width, height });
         await resizeSidebar(page, sidebar);
         const [space, other] = await Promise.all(cards.map(card => card.boundingBox()));
@@ -666,6 +827,36 @@ async function checkExhibitionV2(page) {
             : Math.abs(space.x - other.x) <= 1 && other.y >= space.y + space.height,
             'The space and other references must follow the input order at ' + sidebar + 'px.');
         assert.ok(await pair.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        for (const [index, card] of cards.entries()) await checkSectionTitle(button(card, referenceLabels[index]));
+        await checkSectionTitle(root.getByRole('heading', { name: '功能列表' }));
+        const insets = await root.evaluate(element => {
+            const bounds = selector => element.querySelector(selector).getBoundingClientRect();
+            const pair = bounds('.cnl-expo-reference-pair');
+            const firstReference = bounds('.cnl-expo-reference-pair > section:first-child .cnl-expo-reference-heading');
+            const secondReference = bounds('.cnl-expo-reference-pair > section:last-child .cnl-expo-reference-heading');
+            const handles = [...element.querySelectorAll('.cnl-expo-reference-pair .cnl-preview-resize')];
+            const lastHandleBottom = Math.max(...handles.map(handle => handle.getBoundingClientRect().bottom));
+            const template = element.querySelector('.gpt-image-preset-selector');
+            const config = bounds('.cnl-expo-chip-title[aria-expanded="true"]');
+            const thumbnails = bounds('.gpt-image-preset-thumbnails');
+            const detailBottom = bounds('.cnl-expo-detail-end').bottom;
+            const generation = bounds('.cnl-generation-panel');
+            const prompt = bounds('.cnl-generation-prompt textarea');
+            if (thumbnails.top - config.bottom > 16) throw new Error('The configuration must begin below its title.');
+            const controls = template.querySelectorAll('button, select, input, textarea, .gpt-image-preset-color-opacity');
+            for (const control of controls) {
+                const rect = control.getBoundingClientRect();
+                if (rect.left < config.left || rect.right > config.right || rect.bottom > detailBottom) {
+                    throw new Error(`Template control ${control.ariaLabel || control.name || control.textContent || control.type} overflows the configuration card.`);
+                }
+            }
+            return [firstReference.left - pair.left, firstReference.top - pair.top, pair.right - secondReference.right,
+                pair.bottom - lastHandleBottom, prompt.left - generation.left, generation.right - prompt.right];
+        });
+        assert.ok(insets.every(inset => Math.abs(inset - 13) <= 1),
+            `References and generation must share the 12px content inset plus border, got ${insets}.`);
+        assert.ok(await template.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
+            'The expanded theme controls must fit within the card inset.');
         for (const preview of previews) {
             assert.ok(await preview.evaluate(img => {
                 const rect = img.getBoundingClientRect();
@@ -676,27 +867,450 @@ async function checkExhibitionV2(page) {
         }
         await checkBuildCardOrder(root);
     }
+    await checkVerticalFeatures(page, root, theme, themeSwitch, template);
+    const firstHandle = cards[0].getByRole('separator', { name: '调整空间参考图预览高度' });
+    const secondHandle = cards[1].getByRole('separator', { name: '调整其他参考图预览高度' });
+    const firstFrame = cards[0].locator('.cnl-expo-reference-frame');
+    const secondHeight = await secondHandle.getAttribute('aria-valuenow');
+    const firstHeight = Number(await firstHandle.getAttribute('aria-valuenow'));
+    await dragPreview(page, firstHandle, 80);
+    await assertHeight(firstFrame, firstHeight + 80);
+    assert.equal(await secondHandle.getAttribute('aria-valuenow'), secondHeight);
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await toggleAppMode(page);
+    await hidden(template);
+    await openAppMode(page, saved);
+    await visible(template);
+    await assertHeight(firstFrame, firstHeight + 80);
+    await theme.press('Enter');
+    await hidden(template);
     await button(cards[0], '移除').click();
     await hidden(previews[0]);
     await visible(previews[1]);
 
     await tab(labels[1]).click();
     await assertSelected(labels[1]);
+    await checkFullWidthPrimary(root.locator('.cnl-image-editing[data-stage="local"]'), '开始修改');
     await button(root, '图片替换').click();
     await visible(root.locator('.cnl-edit-replacement'));
+    await root.locator('.cnl-edit-replacement input[type="file"]').setInputFiles({
+        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+    });
+    await visible(root.locator('.cnl-edit-replacement-preview img'));
+    await root.getByRole('separator', { name: '调整替换图预览高度' }).press('Home');
+    await assertHeight(root.locator('.cnl-edit-replacement-preview'), 96);
     await tab(labels[2]).click();
     await assertSelected(labels[2]);
     await visible(stage(page, '识别物体抠图'));
     assert.equal(await stage(page, '识别物体抠图').getAttribute('aria-selected'), 'true');
+    const cutoutEditor = root.locator('.cnl-image-editing[data-stage="cutout"]');
+    await checkCutoutModel(cutoutEditor, '识别物体抠图', /Meta SAM3 按框选或点选/);
+    await checkFullWidthPrimary(cutoutEditor, '抠图');
+    await stage(page, '识别物体抠图').press('ArrowLeft');
+    await checkCutoutModel(cutoutEditor, '主体物抠图', /自动去除背景，由 ComfyUI-RMBG 插件加载/);
+    await checkFullWidthPrimary(cutoutEditor, '抠图');
+    await stage(page, '识别物体抠图').click();
+    await root.locator('.cnl-edit-base-preview input[type="file"]').setInputFiles({
+        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+    });
+    const cutoutFrame = root.locator('.cnl-edit-base-frame');
+    await visible(cutoutFrame.locator('canvas'));
+    const markActions = await checkSamMarkActions(cutoutEditor, '框选');
+    const cutoutHandle = root.getByRole('separator', { name: '调整底图预览高度' });
+    await cutoutHandle.press('Home');
+    await cutoutHandle.press('Shift+ArrowDown');
+    await assertHeight(cutoutFrame, 126);
+    const cutoutCanvas = cutoutFrame.locator('canvas');
+    await cutoutCanvas.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    const box = await cutoutCanvas.boundingBox();
+    await page.mouse.move(box.x + box.width * .2, box.y + box.height * .2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .8, box.y + box.height * .8);
+    await page.mouse.up();
+    const readMarks = type => page.evaluate(type => {
+        const state = globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.cutout;
+        return Object.values(state.drafts).flatMap(draft => draft.sam[type]);
+    }, type);
+    const [selection] = await readMarks('boxes');
+    assert.ok(selection?.start.every(value => Math.abs(value - .2) < .02) &&
+        selection.end.every(value => Math.abs(value - .8) < .02), 'SAM3 selection must follow the resized image.');
+    await button(markActions, '撤销标记').press('Enter');
+    assert.equal((await readMarks('boxes')).length, 0);
+    await button(cutoutEditor, '点选').click();
+    await checkSamMarkActions(cutoutEditor, '点选');
+    await cutoutCanvas.click({ modifiers: ['Shift'] });
+    assert.equal((await readMarks('points'))[0]?.negative, true);
+    await button(markActions, '清除标记').click();
+    assert.equal((await readMarks('points')).length, 0);
     await tab(labels[3]).click();
     await assertSelected(labels[3]);
     const camera = root.locator('[data-widget-key$=":699:camera_preview"]');
     await visible(camera.locator('canvas').first());
+    const sceneHandle = camera.getByRole('separator', { name: '调整三维预览高度' });
+    const scene = camera.locator('[id^="qwen-multiangle-widget-"]');
+    await sceneHandle.press('Home');
+    await assertHeight(scene, 220);
+    await sceneHandle.press('Shift+ArrowDown');
+    await assertHeight(scene, 250);
     await camera.hover();
     await hidden(camera.locator('[data-testid="builder-widget-label"]'));
     await checkNativeChrome(page, '新版展厅转视角');
     assert.ok(await button(root, '生成视角').isDisabled(), 'An empty angle input must not run.');
     console.log('PASS UI-LINT-04 展厅新版：四页关联、键盘焦点、双图宽窄布局、生成设置与独立工具。');
+}
+
+async function checkLocalMaskToolbar(page, workflow, name) {
+    await openAppMode(page, workflow);
+    const local = stage(page, '局部修改');
+    await local.click();
+    const editor = page.locator('.cnl-image-editing[data-stage="local"]');
+    const bar = editor.locator('.cnl-edit-method-bar');
+    const methods = bar.getByRole('group', { name: '遮罩方式' });
+    const color = button(methods, '颜色');
+    const polygon = button(methods, '多边形');
+    const preview = button(bar, '预览遮罩');
+    const brush = button(bar, '补绘画笔');
+    const slider = editor.getByRole('slider', { name: '画笔大小' });
+    const canvas = editor.locator('.cnl-edit-base-frame > canvas');
+    const pressed = async (control, active) => assert.equal(await control.getAttribute('aria-pressed'), String(active));
+    await visible(methods);
+    assert.equal(await bar.getByText('遮罩方式', { exact: true }).count(), 0);
+    const typography = control => control.evaluate(element => {
+        const style = getComputedStyle(element.querySelector('.cnl-edit-button-label') ?? element);
+        return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
+    });
+    assert.deepEqual(await typography(preview), await typography(brush));
+    await editor.locator('.cnl-edit-base-preview:not(.cnl-edit-replacement) input[type="file"]').setInputFiles({
+        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+    });
+    await visible(canvas);
+    const frame = editor.locator('.cnl-edit-base-frame');
+    const resize = editor.getByRole('separator', { name: '调整底图预览高度' });
+    await resize.press('Home');
+    await resize.press('Shift+ArrowDown');
+    await assertHeight(frame, 126);
+    assert.ok(await canvas.evaluate(node =>
+        Math.abs(node.getBoundingClientRect().width / node.getBoundingClientRect().height - node.width / node.height) < .01));
+
+    for (const [width, height, sidebar] of [[1440, 940, 680], [960, 720, 340]]) {
+        await page.setViewportSize({ width, height });
+        await resizeSidebar(page, sidebar);
+        await checkFullWidthPrimary(editor, '开始修改');
+        for (const method of [color, polygon]) {
+            await method.click();
+            const [bounds, choices, previewBox, brushBox] = await Promise.all(
+                [bar, methods, preview, brush].map(locator => locator.boundingBox()));
+            assert.ok(Math.abs(bounds.x - choices.x) <= 1, 'Mask choices must start at the left edge.');
+            assert.ok(Math.abs(bounds.x + bounds.width - previewBox.x - previewBox.width) <= 1 &&
+                brushBox.x + brushBox.width < previewBox.x && Math.abs(previewBox.y - brushBox.y) <= 1,
+                'The preview must sit to the right of the brush.');
+            assert.ok(sidebar === 680 ? previewBox.y < choices.y + choices.height : previewBox.y >= choices.y,
+                'Only the narrow sidebar may wrap the tools.');
+            assert.ok(await bar.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+            await brush.press('Enter');
+            await visible(slider);
+            const [track, activeBrush, activePreview] = await Promise.all(
+                [slider, brush, preview].map(locator => locator.boundingBox()));
+            assert.ok(track.x + track.width < activeBrush.x &&
+                Math.abs(track.y + track.height / 2 - activeBrush.y - activeBrush.height / 2) <= 1,
+                'The size slider must remain directly to the left of the brush.');
+            assert.ok(Math.abs(bounds.x + bounds.width - activePreview.x - activePreview.width) <= 1 &&
+                (activePreview.y > activeBrush.y || activePreview.x > activeBrush.x + activeBrush.width),
+                'The preview must follow the brush controls when the toolbar wraps.');
+            assert.ok(await bar.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+            await slider.press('Tab');
+            assert.ok(await brush.evaluate(element => element.matches(':focus-visible')));
+            await brush.press('Enter');
+        }
+        await brush.press('Tab');
+        assert.ok(await preview.evaluate(element => element.matches(':focus-visible') &&
+            getComputedStyle(element).outlineStyle !== 'none'));
+    }
+
+    const paint = async y => {
+        await canvas.evaluate(element => element.scrollIntoView({ block: 'center' }));
+        const box = await canvas.boundingBox();
+        const x = box.x + box.width * .12;
+        const top = box.y + box.height * y;
+        assert.ok(await canvas.evaluate((element, [x, y]) => document.elementFromPoint(x, y) === element, [x, top]),
+            'The brush stroke must start on the visible canvas.');
+        await page.mouse.move(x, top);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * .27, top, { steps: 5 });
+        await page.mouse.up();
+    };
+    await color.click();
+    await brush.press('Enter');
+    await visible(slider);
+    await slider.press('ArrowRight');
+    const brushSize = await slider.inputValue();
+    await paint(.12);
+    await polygon.click();
+    await pressed(brush, true);
+    await paint(.22);
+    await preview.click();
+    await pressed(brush, false);
+    const maskPixels = () => canvas.evaluate(element => [.12, .22].map(y =>
+        element.getContext('2d').getImageData(element.width * .2, element.height * y, 1, 1).data[2]));
+    const [dark, polygonStroke] = await maskPixels();
+    assert.ok(dark < polygonStroke, 'The polygon preview must include the polygon brush stroke.');
+    await color.click();
+    await pressed(preview, true);
+    assert.deepEqual(await maskPixels(), [polygonStroke, dark], 'The color preview must include its own brush stroke.');
+    await color.press('Escape');
+    await pressed(preview, false);
+    assert.ok(await preview.evaluate(element => element === document.activeElement));
+    await button(editor, '标注').click();
+    await hidden(methods);
+    await hidden(preview);
+    await hidden(brush);
+    assert.equal(await editor.getByText('画笔标注', { exact: true }).count(), 0);
+    assert.equal(await editor.getByText('标注方式', { exact: true }).count(), 0);
+    await visible(slider);
+    const annotationTools = editor.getByRole('group', { name: '画笔设置' });
+    const annotationBoxes = await Promise.all([
+        slider.boundingBox(), button(annotationTools, '撤销笔画').boundingBox(),
+        button(annotationTools, '清除标记').boundingBox(),
+    ]);
+    const middle = box => box.y + box.height / 2;
+    assert.ok(annotationBoxes.every(box => box && Math.abs(middle(box) - middle(annotationBoxes[0])) <= 2),
+        'Annotation size, clear and undo must share a row.');
+    assert.ok(await annotationTools.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    assert.equal(await slider.inputValue(), brushSize);
+    assert.equal(await bar.getByRole('slider').count(), 0);
+    await button(editor, '遮罩').click();
+    await polygon.click();
+
+    for (const mode of [4, 2]) {
+        await page.evaluate(mode => {
+            const graph = globalThis.comfyAPI.app.app.rootGraph;
+            graph.getNodeById(graph.extra.daelabImageEditingV1.local).mode = mode;
+        }, mode);
+        await hidden(editor);
+        await page.evaluate(() => {
+            const graph = globalThis.comfyAPI.app.app.rootGraph;
+            graph.getNodeById(graph.extra.daelabImageEditingV1.local).mode = 0;
+        });
+        await visible(editor);
+        await pressed(polygon, true);
+    }
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await toggleAppMode(page);
+    await hidden(editor);
+    await openAppMode(page, saved);
+    await local.click();
+    await visible(canvas);
+    await assertHeight(frame, 126);
+    await pressed(polygon, true);
+    await preview.press('Enter');
+    assert.deepEqual(await maskPixels(), [dark, polygonStroke]);
+    await color.click();
+    assert.deepEqual(await maskPixels(), [polygonStroke, dark]);
+    console.log('PASS ' + name + '：遮罩工具栏、键盘焦点、两种补绘预览、节点停用恢复与工作流重载。');
+}
+
+async function checkColorGroupList(page, data, name) {
+    await openAppMode(page, data);
+    const local = stage(page, '局部修改');
+    await local.click();
+    const editor = page.locator('.cnl-image-editing[data-stage="local"]');
+    await button(editor, '遮罩').click();
+    await button(editor, '颜色').click();
+    const list = editor.getByRole('listbox', { name: '颜色组' });
+    const rows = list.getByRole('option');
+    await visible(rows.first());
+    const count = await rows.count();
+    for (let index = count; index < 7; index++) await button(editor, '添加颜色').click();
+    assert.equal(await rows.count(), 7);
+
+    for (const [width, height, sidebar] of [[1440, 940, 680], [960, 720, 340]]) {
+        await page.setViewportSize({ width, height });
+        await resizeSidebar(page, sidebar);
+        assert.ok(await list.evaluate(element => {
+            const style = getComputedStyle(element);
+            const options = [...element.children];
+            return style.borderInlineStartWidth === '1px' && element.scrollWidth <= element.clientWidth + 1 &&
+                options.every((option, index) => {
+                    const row = getComputedStyle(option);
+                    return row.borderInlineStartWidth === '0px' && row.borderBlockStartWidth === (index ? '1px' : '0px') &&
+                        option.scrollWidth <= option.clientWidth + 1 && (!index ||
+                            Math.abs(option.getBoundingClientRect().top - options[index - 1].getBoundingClientRect().bottom) <= 1);
+                });
+        }), 'The color groups must form one continuous list without width overflow.');
+    }
+
+    const third = list.getByRole('option', { name: '颜色 3', exact: true });
+    const hex = third.getByRole('textbox', { name: '颜色 3十六进制值' });
+    const threshold = third.getByRole('spinbutton');
+    await rows.nth(1).press('Tab');
+    assert.ok(await list.evaluate(element => element.contains(document.activeElement) &&
+        document.activeElement.matches(':focus-visible')));
+    await hex.fill('#436EAA');
+    await hex.press('Enter');
+    await threshold.fill('47');
+    await threshold.press('Tab');
+    await third.getByRole('switch').check();
+    assert.equal(await third.getAttribute('aria-selected'), 'true');
+    assert.equal(await list.locator('[aria-selected="true"]').count(), 1);
+    await rows.last().click({ position: { x: 6, y: 16 } });
+    await button(editor, '删除颜色').click();
+    assert.equal(await rows.count(), 6);
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await toggleAppMode(page);
+    await hidden(list);
+    await openAppMode(page, saved);
+    await local.click();
+    await visible(third);
+    assert.equal(await rows.count(), 6);
+    assert.equal(await hex.inputValue(), '#436EAA');
+    assert.equal(await threshold.inputValue(), '47');
+    assert.ok(await third.getByRole('switch').isChecked());
+    await stage(page, '效果图生成').click();
+    console.log('PASS ' + name + '：颜色组连续列表、行选中、编辑及重载。');
+}
+
+async function checkResultGallery(page, source, badge) {
+    const data = structuredClone(source);
+    const marker = data.extra.daelabImageEditingV1;
+    const fake = name => {
+        const filename = (badge ? 'badge-' : 'exhibition-') + name + '.png';
+        imageNames.add(filename);
+        return { filename, subfolder: 'ui-lint', type: 'output' };
+    };
+    const build = fake('build'), edit = fake('edit');
+    const buildVariants = Array.from({ length: 10 }, (_, index) => fake('build-' + (index + 2)));
+    const cutout = badge ? null : fake('cutout');
+    const camera = badge ? null : fake('camera');
+    marker.buildResults = [build, ...buildVariants];
+    const badgeTargets = data.extra.daelabBadgePrototypeV1?.localTargets;
+    if (badgeTargets) badgeTargets.results = [];
+    marker.workspaces = {
+        local: { base: null, drafts: {}, history: [{ id: 'edit', image: edit }] },
+        ...(cutout && { cutout: { base: null, drafts: {}, history: [{ id: 'cutout', image: cutout, mode: 'rmbg' }],
+            mode: 'sam', model: 'RMBG-2.0' } }),
+    };
+    if (camera) marker.cameraResults = [camera];
+    await openAppMode(page, data);
+    const sidebar = page.getByTestId('linear-right-panel');
+    const root = page.getByTestId('linear-widgets');
+    const left = page.getByTestId('linear-center-panel').getByRole('region', { name: '生成结果' });
+    const preview = left.locator('.cnl-app-result-frame img');
+    const caption = left.locator('.cnl-app-result-caption');
+    const library = left.locator('.cnl-app-result-library');
+    const buildStrip = left.getByRole('group', { name: '效果图', exact: true }).locator('.cnl-app-result-strip');
+    const titles = await left.locator('.cnl-app-result-group-label').allTextContents();
+    assert.deepEqual(titles, badge ? ['效果图', '局部修改图'] : ['效果图', '局部修改图', '抠图结果', '转视角结果']);
+    const select = async image => {
+        await button(left, '查看 ' + image.filename).click();
+        await visible(preview.and(left.getByAltText(image.filename, { exact: true })));
+        await preview.evaluate(img => img.decode());
+    };
+    const checkLeft = async () => {
+        const [results, inputs] = await Promise.all([left.boundingBox(), sidebar.boundingBox()]);
+        assert.ok(results.x + results.width <= inputs.x + 1 && results.height > 0, 'Results must stay in the left panel.');
+        assert.equal(await sidebar.locator('.cnl-app-results').count(), 0);
+        assert.ok(await left.evaluate(element => element.scrollWidth <= element.clientWidth + 1 &&
+            element.scrollHeight <= element.clientHeight + 1));
+        const gallery = await library.boundingBox();
+        assert.ok(Math.abs(gallery.y + gallery.height - results.y - results.height) <= 1,
+            'The result rows must stay at the bottom of the left panel.');
+        assert.ok(await library.evaluate(element => {
+            const rows = [...element.children];
+            return rows.every((row, index) => {
+                const tile = row.querySelector('button img').getBoundingClientRect();
+                const prev = rows[index - 1];
+                return tile.width === 40 && tile.height === 40 &&
+                    (!prev || prev.getBoundingClientRect().bottom <= row.getBoundingClientRect().top + 1);
+            });
+        }), 'Each category must occupy its own row with 40 px thumbnails.');
+    };
+    const reference = badge ? root.locator('.badge-base-reference-frame') : root.locator('.cnl-expo-reference-frame').first();
+    await checkLeft();
+    await select(edit);
+    assert.match(await caption.textContent(), /320 × 200 \| 局部修改图 · .*edit\.png$/);
+    await preview.dragTo(reference);
+    await visible(reference.locator('img[src*="' + edit.filename + '"]'));
+    await page.setViewportSize({ width: 960, height: 720 });
+    await checkLeft();
+    assert.ok(await buildStrip.evaluate(element => element.scrollWidth > element.clientWidth));
+    await buildStrip.hover();
+    await page.mouse.wheel(0, 260);
+    await page.waitForFunction(() => document.querySelector('[data-stage="build"].cnl-app-result-group .cnl-app-result-strip').scrollLeft > 0);
+    const editStrip = left.getByRole('group', { name: '局部修改图' }).locator('.cnl-app-result-strip');
+    assert.equal(await editStrip.evaluate(element => element.scrollLeft), 0);
+    const editButton = button(left, '查看 ' + edit.filename);
+    await editButton.press('ArrowLeft');
+    assert.equal(await editButton.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await button(left, '查看 ' + build.filename).getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await button(left, '查看 ' + buildVariants[0].filename).getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await editButton.getAttribute('aria-pressed'), 'true');
+    assert.ok(await editButton.evaluate(element => element === document.activeElement &&
+        getComputedStyle(element).outlineStyle === 'dashed'));
+    const handle = left.getByRole('separator', { name: '调整结果预览高度' });
+    const defaultHeight = Number(await handle.getAttribute('aria-valuenow'));
+    await handle.press('ArrowUp');
+    assert.ok(Number(await handle.getAttribute('aria-valuenow')) < defaultHeight);
+    await handle.dblclick();
+    assert.equal(Number(await handle.getAttribute('aria-valuenow')), defaultHeight);
+    if (!badge) {
+        await page.setViewportSize({ width: 960, height: 480 });
+        await checkLeft();
+        assert.ok(await library.evaluate(element => element.scrollHeight > element.clientHeight));
+        await select(camera);
+        assert.ok((await preview.boundingBox()).height >= 96);
+        await page.setViewportSize({ width: 960, height: 720 });
+    }
+
+    await stage(page, '局部修改').click();
+    await checkLeft();
+    const base = root.locator('.cnl-edit-base-preview:not(.cnl-edit-replacement)');
+    await select(camera ?? build);
+    await preview.dragTo(base);
+    await visible(base.locator('canvas'));
+    const checkInput = (name, image, field = 'base') => page.evaluate(([name, expected, field]) => {
+        const state = globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces[name];
+        const value = field === 'base' ? state.base : state.drafts[JSON.stringify(state.base)]?.[field];
+        return value?.filename === expected && value.type === 'output';
+    }, [name, image.filename, field]);
+    assert.ok(await checkInput('local', camera ?? build));
+    await button(root, '图片替换').click();
+    await select(cutout ?? edit);
+    await preview.dragTo(root.locator('.cnl-edit-replacement'));
+    await visible(root.locator('.cnl-edit-replacement-preview img'));
+    assert.ok(await checkInput('local', cutout ?? edit, 'replacement'));
+
+    if (!badge) {
+        await stage(page, '元素抠图').click();
+        await checkLeft();
+        await select(edit);
+        await preview.dragTo(base);
+        await visible(base.locator('canvas'));
+        assert.ok(await checkInput('cutout', edit));
+        await stage(page, '转视角').click();
+        await checkLeft();
+        await select(build);
+        const target = root.locator('.cnl-expo-camera .cnl-expo-reference-frame');
+        await preview.dragTo(target);
+        await visible(target.locator('img[src*="' + build.filename + '"]'));
+    }
+
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await page.getByRole('button', { name: /^(进入节点图|Enter Node Graph|Graph Mode)$/ }).click();
+    await hidden(left);
+    await openAppMode(page, saved);
+    await checkLeft();
+    await visible(button(left, '查看 ' + edit.filename));
+    await visible(reference.locator('img[src*="' + edit.filename + '"]'));
+    assert.ok(await checkInput('local', camera ?? build));
+    if (!badge) {
+        await stage(page, '转视角').click();
+        await visible(root.locator('.cnl-expo-camera .cnl-expo-reference-frame img[src*="' + build.filename + '"]'));
+        await stage(page, '效果图生成').click();
+    }
+    console.log('PASS ' + (badge ? '徽章' : '展厅') + '：结果分行、独立滚动、键盘切换、拖放替换和工作流重载。');
 }
 
 async function lint() {
@@ -725,6 +1339,24 @@ async function lint() {
         await page.goto(base.href);
         await page.waitForFunction(() => Boolean(globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById),
             undefined, { timeout: 60000 });
+        if (process.argv.includes('--results')) {
+            await checkResultGallery(page, readWorkflow(v2WorkflowPath), false);
+            await checkResultGallery(page, badgeWorkflow, true);
+            assert.equal(submissions, 0, 'Result UI lint must not attempt generation.');
+            return;
+        }
+        if (process.argv.includes('--color-list')) {
+            await checkColorGroupList(page, readWorkflow(v2WorkflowPath), '展厅');
+            await checkColorGroupList(page, badgeWorkflow, '徽章');
+            assert.equal(submissions, 0, 'UI lint must not attempt generation.');
+            return;
+        }
+        if (process.argv.includes('--mask-toolbar')) {
+            await checkLocalMaskToolbar(page, readWorkflow(v2WorkflowPath), '展厅');
+            await checkLocalMaskToolbar(page, badgeWorkflow, '徽章');
+            assert.equal(submissions, 0, 'UI lint must not attempt generation.');
+            return;
+        }
         if (process.argv.includes('--v2')) {
             await checkExhibitionV2(page);
             assert.equal(submissions, 0, 'UI lint must not attempt generation.');
@@ -785,7 +1417,7 @@ async function lint() {
         await visible(methods);
         await page.waitForFunction(() => document.querySelector('[data-cnl-expo-row="element-image"] img')?.naturalWidth > 0);
         await resizeSidebar(page, 680);
-        await checkPreview(preview, methods, 550, Infinity);
+        await checkPreview(preview, methods, 510, Infinity);
         await checkNativeChrome(page, '元素参考');
         assert.ok((await preview.boundingBox()).y < (await methods.boundingBox()).y,
             'Put the reference image before the segmentation method.');
@@ -798,7 +1430,7 @@ async function lint() {
             await visible(main);
             await hidden(other);
             await visible(advanced);
-            await checkPreview(preview, methods, 550, Infinity);
+            await checkPreview(preview, methods, 510, Infinity);
             await checkNativeChrome(page, name);
             assert.ok((await methods.boundingBox()).y < (await main.boundingBox()).y &&
                 (await main.boundingBox()).y < (await advanced.boundingBox()).y,

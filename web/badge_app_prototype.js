@@ -59,7 +59,7 @@ export async function run(graph, stage) {
             for (const widget of node.widgets || []) widget.beforeQueued?.();
         }
         const epoch = generationLoadIdentity(graph);
-        const { execute87 } = await import('./badge_execution_87.mjs?v=20261119-model-matching');
+        const { execute87 } = await import('./badge_execution_87.mjs?v=20261202-app-results');
         if (getRootGraphSafely(app) !== graph || generationLoadIdentity(graph) !== epoch) return;
         return execute87(graph, stage, getPrototypeSession(graph, stage), app, nativeQueue, getPrototypeSession(graph, 'local'));
     }

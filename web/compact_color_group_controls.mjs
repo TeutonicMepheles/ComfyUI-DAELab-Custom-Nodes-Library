@@ -224,11 +224,12 @@ export function bindCompactGroupSelection(card, onSelect) {
     card.addEventListener("focusin", onSelect);
 }
 
-export function applyCompactGroupSelection(root, selectedId) {
+export function applyCompactGroupSelection(root, selectedId, { inlineStyles = true } = {}) {
     for (const card of root?.querySelectorAll?.("[data-color-group-id]") || []) {
         const selected = card.dataset.colorGroupId === selectedId;
         card.dataset.selected = String(selected);
         card.setAttribute("aria-selected", String(selected));
+        if (!inlineStyles) continue;
         card.style.borderColor = selected ? "#4ca2d9" : "#3f4248";
         card.style.background = selected ? "#26343e" : "#23262a";
         card.style.boxShadow = selected ? "inset 3px 0 0 #4ca2d9" : "none";

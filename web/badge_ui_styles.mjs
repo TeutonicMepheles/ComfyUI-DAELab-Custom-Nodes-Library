@@ -16,7 +16,7 @@ export const BADGE_UI_CSS = `
   font-family:var(--cnl-app-font)!important; font-size:var(--cnl-app-body-size)!important; line-height:1.5!important;
   box-sizing:border-box; font-variant-numeric:tabular-nums;
 }
-[data-badge-ui="87"] :is(.badge-build-workspace strong,.badge-local-block-heading,.badge-build-base-prompt summary):not(.cnl-generation-ui *) {
+[data-badge-ui="87"] :is(.badge-base-reference-heading,.badge-build-workspace strong,.badge-local-block-heading,.badge-build-base-prompt summary):not(.cnl-generation-ui *) {
   font:600 var(--cnl-app-title-size)/1.5 var(--cnl-app-font)!important;
 }
 [data-badge-ui="87"] :is(.badge-build-prompt-toggle,.badge-height-tier-title) { font-size:var(--cnl-app-body-size); }

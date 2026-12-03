@@ -1,13 +1,13 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, sourceRef } from './image_editing_model.mjs?v=20261119-local-edit';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
 import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mjs?v=20261119-prompt-title';
 import { syncBooleanHierarchyGets } from './boolean_list_hierarchy_get.js?v=20261119-local-edit';
 import { findInspectorItem, getRootGraphSafely, getSelectedInputEntries, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { findLiveOwnedWidget } from './dynamic_widget_lifecycle.mjs';
 import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=20261120-build-sections';
-import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=20261120-feature-row';
+import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=vertical-features';
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
@@ -17,10 +17,10 @@ import {
 } from './generation_ui_model.mjs';
 import {
     EXHIBITION_PRESETS, exhibitionCapability, exhibitionDimension, exhibitionMarker, exhibitionModelPatch,
-    exhibitionPreset, readExhibitionBuild, resolveExhibitionBuild, selectExhibitionPromptOutput,
+    exhibitionPreset, readExhibitionBuild, resolveExhibitionBuild, saveExhibitionResult, selectExhibitionPromptOutput,
     storedExhibitionCount, validateExhibitionBuild,
     validateExhibitionDimensions, verifyExhibitionPrompt,
-} from './exhibition_generation_model.mjs?v=20261119-local-edit';
+} from './exhibition_generation_model.mjs?v=20261202-app-results';
 
 // ComfyUI Frontend 1.59 and 1.53 expose stable graph-scoped keys on these App Mode items.
 const ROOT = '[data-testid="linear-widgets"]';
@@ -354,7 +354,7 @@ app.registerExtension({
             if (!marker || !state.pendingResults?.length) return;
             const results = state.pendingResults;
             state.pendingResults = undefined;
-            changeGenerationGraph(graph, () => { marker.buildResults = results; },
+            changeGenerationGraph(graph, () => { marker.buildResults = mergeResultImages(results, marker.buildResults); },
                 () => captureGenerationHistory(app, graph));
             globalThis.dispatchEvent(new CustomEvent(BUILD_RESULTS_CHANGED, { detail: graph }));
         }
@@ -442,7 +442,7 @@ app.registerExtension({
         document.head.append(style);
         const workspaceStyle = document.createElement('link');
         workspaceStyle.rel = 'stylesheet';
-        workspaceStyle.href = new URL('./exhibition_build_workspace.css?v=20261120-feature-row-compact', import.meta.url).href;
+        workspaceStyle.href = new URL('./exhibition_build_workspace.css?v=vertical-features-fit', import.meta.url).href;
         document.head.append(workspaceStyle);
         for (const [, stage] of STAGES) {
             void loadModelAccess(api, 'exhibition', stage).then(data => {
@@ -501,6 +501,7 @@ app.registerExtension({
                 }
                 const model = findAccessModel(access, config.model);
                 verifyExhibitionPrompt(prompt, node, { ...config, model: model.provider }, expectedImages, independent);
+                saveExhibitionResult(prompt.output, 1067, 'DAELab/Exhibition');
             }
             if (job && !prompt.output?.[String(node.id)]) throw new Error('初次生成节点未进入本次提示词。');
             compiledPrompts.set(prompt, { graph, epoch, job });

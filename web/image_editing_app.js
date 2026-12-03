@@ -236,7 +236,12 @@ function mount(graph, root, stage, marker) {
     const events = new AbortController(), releases = [];
     const cutout = stage === 'cutout';
     const v2 = exhibitionMarker(graph)?.layout === 'four-tabs-v2';
-    const available = () => isNodeAvailableInAppMode(graph.getNodeById(marker[stage]));
+    const available = () => {
+        const anchor = graph.getNodeById(marker[stage]);
+        if (anchor || !v2) return isNodeAvailableInAppMode(anchor);
+        const source = graph.getNodeById(marker.sources?.[stage]);
+        return source?.type === 'LoadImage' && isNodeAvailableInAppMode(source);
+    };
     const panel = element('section',root,null,'cnl-image-editing');
     panel.dataset.stage = stage;
     let source = null, sourceLoading = false, disposed = false, tool = '', activeColor = 0, imageRequest = 0;

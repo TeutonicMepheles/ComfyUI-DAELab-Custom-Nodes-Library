@@ -2,7 +2,7 @@
   "id": "084c30d0-3aa3-4fc3-82dd-a3d5d553673f",
   "revision": 1,
   "last_node_id": 1090,
-  "last_link_id": 1803,
+  "last_link_id": 1978,
   "nodes": [
     {
       "id": 673,
@@ -16,7 +16,7 @@
         858.875
       ],
       "flags": {},
-      "order": 18,
+      "order": 20,
       "mode": 4,
       "showAdvanced": false,
       "inputs": [
@@ -87,7 +87,7 @@
           "name": "masked_image",
           "type": "IMAGE",
           "links": [
-            1801
+            1976
           ]
         },
         {
@@ -107,14 +107,14 @@
       ],
       "properties": {
         "Node name for S&R": "PolygonMask",
-        "polygon_info": "{\"polygons\":[{\"points\":[{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279}]},{\"points\":[{\"x\":234.28657229345902,\"y\":340.95422430085404},{\"x\":779.6800061524166,\"y\":335.16631427630426},{\"x\":1333.538239856703,\"y\":329.7371661325816},{\"x\":1341.950880169687,\"y\":955.0881590137703},{\"x\":1229.739872173623,\"y\":954.8074175338568},{\"x\":1261.3979826158566,\"y\":787.0163940079286},{\"x\":587.080230196287,\"y\":790.1822623763424},{\"x\":585.4973246741753,\"y\":717.3672899028264},{\"x\":422.16887261676857,\"y\":806.4621382841606},{\"x\":422.16887261676857,\"y\":969.109481724111},{\"x\":237.09078573112035,\"y\":969.1094817241109}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:bg.jpg\"}",
+        "polygon_info": "{\"polygons\":[{\"points\":[{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326}]},{\"points\":[{\"x\":234.28657229345902,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":237.09078573112035,\"y\":326}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:01_原图.jpg\"}",
         "polygon_canvas_height": 360,
         "image_value": "Content4k.png",
         "vertex_count_value": 11,
         "color_value": "#0016f4",
         "fill_opacity_value": 100,
         "outline_width_value": 0,
-        "polygon_data_value": "{\"polygons\":[{\"points\":[{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279}]},{\"points\":[{\"x\":234.28657229345902,\"y\":340.95422430085404},{\"x\":779.6800061524166,\"y\":335.16631427630426},{\"x\":1333.538239856703,\"y\":329.7371661325816},{\"x\":1341.950880169687,\"y\":955.0881590137703},{\"x\":1229.739872173623,\"y\":954.8074175338568},{\"x\":1261.3979826158566,\"y\":787.0163940079286},{\"x\":587.080230196287,\"y\":790.1822623763424},{\"x\":585.4973246741753,\"y\":717.3672899028264},{\"x\":422.16887261676857,\"y\":806.4621382841606},{\"x\":422.16887261676857,\"y\":969.109481724111},{\"x\":237.09078573112035,\"y\":969.1094817241109}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:bg.jpg\"}",
+        "polygon_data_value": "{\"polygons\":[{\"points\":[{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326}]},{\"points\":[{\"x\":234.28657229345902,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":237.09078573112035,\"y\":326}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:01_原图.jpg\"}",
         "source_image_hash": "load-image:674:bg.jpg"
       },
       "widgets_values": [
@@ -122,7 +122,7 @@
         "#0016f4",
         100,
         0,
-        "{\"polygons\":[{\"points\":[{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279}]},{\"points\":[{\"x\":234.28657229345902,\"y\":340.95422430085404},{\"x\":779.6800061524166,\"y\":335.16631427630426},{\"x\":1333.538239856703,\"y\":329.7371661325816},{\"x\":1341.950880169687,\"y\":955.0881590137703},{\"x\":1229.739872173623,\"y\":954.8074175338568},{\"x\":1261.3979826158566,\"y\":787.0163940079286},{\"x\":587.080230196287,\"y\":790.1822623763424},{\"x\":585.4973246741753,\"y\":717.3672899028264},{\"x\":422.16887261676857,\"y\":806.4621382841606},{\"x\":422.16887261676857,\"y\":969.109481724111},{\"x\":237.09078573112035,\"y\":969.1094817241109}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:bg.jpg\"}",
+        "{\"polygons\":[{\"points\":[{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326}]},{\"points\":[{\"x\":234.28657229345902,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":237.09078573112035,\"y\":326}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:01_原图.jpg\"}",
         "",
         ""
       ],
@@ -131,7 +131,7 @@
         "color": "#0016f4",
         "fill_opacity": 100,
         "outline_width": 0,
-        "polygon_data": "{\"polygons\":[{\"points\":[{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279},{\"x\":1706,\"y\":1279}]},{\"points\":[{\"x\":234.28657229345902,\"y\":340.95422430085404},{\"x\":779.6800061524166,\"y\":335.16631427630426},{\"x\":1333.538239856703,\"y\":329.7371661325816},{\"x\":1341.950880169687,\"y\":955.0881590137703},{\"x\":1229.739872173623,\"y\":954.8074175338568},{\"x\":1261.3979826158566,\"y\":787.0163940079286},{\"x\":587.080230196287,\"y\":790.1822623763424},{\"x\":585.4973246741753,\"y\":717.3672899028264},{\"x\":422.16887261676857,\"y\":806.4621382841606},{\"x\":422.16887261676857,\"y\":969.109481724111},{\"x\":237.09078573112035,\"y\":969.1094817241109}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:bg.jpg\"}",
+        "polygon_data": "{\"polygons\":[{\"points\":[{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326}]},{\"points\":[{\"x\":234.28657229345902,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":487,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":422.16887261676857,\"y\":326},{\"x\":237.09078573112035,\"y\":326}]}],\"selectedIndex\":1,\"cleared\":false,\"image\":\"load-image:674:01_原图.jpg\"}",
         "text": "",
         "polygon_canvas": ""
       }
@@ -216,7 +216,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 48,
+      "order": 46,
       "mode": 0,
       "inputs": [
         {
@@ -286,16 +286,9 @@
         901.9375
       ],
       "flags": {},
-      "order": 45,
+      "order": 43,
       "mode": 0,
       "inputs": [
-        {
-          "localized_name": "image",
-          "name": "image",
-          "shape": 7,
-          "type": "IMAGE",
-          "link": 1522
-        },
         {
           "label": "视角转换｜Horizontal Angle",
           "localized_name": "Horizontal Angle",
@@ -344,6 +337,13 @@
             "name": "camera_view"
           },
           "link": null
+        },
+        {
+          "localized_name": "image",
+          "name": "image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1522
         }
       ],
       "outputs": [
@@ -366,22 +366,22 @@
       "properties": {
         "Node name for S&R": "QwenMultiangleCameraNode",
         "qwenCameraState": {
-          "azimuth": 34,
-          "elevation": 32,
+          "azimuth": 80,
+          "elevation": 31,
           "distance": 5.3
         }
       },
       "widgets_values": [
-        34,
-        32,
+        80,
+        31,
         5.3,
         true,
         false,
         ""
       ],
       "widgets_values_named": {
-        "horizontal_angle": 34,
-        "vertical_angle": 32,
+        "horizontal_angle": 80,
+        "vertical_angle": 31,
         "zoom": 5.3,
         "default_prompts": true,
         "camera_view": false,
@@ -525,7 +525,7 @@
         793.625
       ],
       "flags": {},
-      "order": 21,
+      "order": 24,
       "mode": 4,
       "showAdvanced": false,
       "inputs": [
@@ -602,14 +602,14 @@
         "bbox",
         "[]",
         "[]",
-        "[{\"id\":\"ef4998eb-26bd-409d-9c66-0af1d3b3d7c6\",\"positive_points\":[],\"negative_points\":[],\"positive_boxes\":[],\"negative_boxes\":[],\"name\":\"Prompt 1\"}]",
+        "[{\"id\":\"0f3891bf-a4e5-4bf3-a834-8433379edeed\",\"positive_points\":[],\"negative_points\":[],\"positive_boxes\":[],\"negative_boxes\":[],\"name\":\"Prompt 1\"}]",
         ""
       ],
       "widgets_values_named": {
         "collector_mode": "bbox",
         "bboxes": "[]",
         "neg_bboxes": "[]",
-        "multi_prompts_store": "[{\"id\":\"ef4998eb-26bd-409d-9c66-0af1d3b3d7c6\",\"positive_points\":[],\"negative_points\":[],\"positive_boxes\":[],\"negative_boxes\":[],\"name\":\"Prompt 1\"}]",
+        "multi_prompts_store": "[{\"id\":\"0f3891bf-a4e5-4bf3-a834-8433379edeed\",\"positive_points\":[],\"negative_points\":[],\"positive_boxes\":[],\"negative_boxes\":[],\"name\":\"Prompt 1\"}]",
         "sam3_complex_collector": ""
       }
     },
@@ -625,7 +625,7 @@
         275.75
       ],
       "flags": {},
-      "order": 47,
+      "order": 45,
       "mode": 4,
       "inputs": [
         {
@@ -732,7 +732,7 @@
         189.75
       ],
       "flags": {},
-      "order": 51,
+      "order": 49,
       "mode": 4,
       "inputs": [
         {
@@ -740,13 +740,6 @@
           "name": "image",
           "type": "IMAGE",
           "link": 1597
-        },
-        {
-          "localized_name": "遮罩",
-          "name": "mask",
-          "shape": 7,
-          "type": "MASK",
-          "link": 1110
         },
         {
           "label": "SAM3 元素提取｜模式",
@@ -777,6 +770,13 @@
             "name": "background_color"
           },
           "link": null
+        },
+        {
+          "localized_name": "遮罩",
+          "name": "mask",
+          "shape": 7,
+          "type": "MASK",
+          "link": 1110
         }
       ],
       "outputs": [
@@ -818,7 +818,7 @@
         231.75
       ],
       "flags": {},
-      "order": 49,
+      "order": 47,
       "mode": 4,
       "inputs": [
         {
@@ -919,7 +919,7 @@
         159.3125
       ],
       "flags": {},
-      "order": 42,
+      "order": 40,
       "mode": 4,
       "inputs": [
         {
@@ -1018,7 +1018,7 @@
         612.71875
       ],
       "flags": {},
-      "order": 22,
+      "order": 25,
       "mode": 0,
       "inputs": [
         {
@@ -1124,6 +1124,16 @@
             "name": "lock_edit_region"
           },
           "link": null
+        },
+        {
+          "localized_name": "independent_reference_rules",
+          "name": "independent_reference_rules",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "independent_reference_rules"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -1165,7 +1175,8 @@
         "use_space_reference": true,
         "include_people_placeholder": true,
         "lock_edit_region": false,
-        "use_element_reference": true
+        "use_element_reference": true,
+        "independent_reference_rules": false
       }
     },
     {
@@ -1180,7 +1191,7 @@
         71.75
       ],
       "flags": {},
-      "order": 43,
+      "order": 41,
       "mode": 4,
       "inputs": [
         {
@@ -1216,7 +1227,7 @@
         74.625
       ],
       "flags": {},
-      "order": 39,
+      "order": 37,
       "mode": 4,
       "inputs": [
         {
@@ -1252,7 +1263,7 @@
         425.3125
       ],
       "flags": {},
-      "order": 52,
+      "order": 50,
       "mode": 4,
       "inputs": [
         {
@@ -1366,7 +1377,7 @@
           "type": "IMAGE",
           "links": [
             1710,
-            1803
+            1978
           ]
         },
         {
@@ -1424,7 +1435,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 24,
+      "order": 27,
       "mode": 4,
       "inputs": [
         {
@@ -1585,10 +1596,10 @@
         "daelab_app_heading": "展厅功能选项"
       },
       "widgets_values": [
-        "[{\"id\":\"b3b29d1b-ed49-4742-8d95-2a65b8984f24\",\"label\":\"是否使用提示词模板？\",\"value\":true,\"parent_id\":null},{\"id\":\"d49b9da7-d3a8-4def-85dd-e56adfbe0c70\",\"label\":\"是否在空间中生成示意人物？\",\"value\":false,\"parent_id\":null},{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":false,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"b595341b-1da5-44f8-9e51-3ffd9553de7b\",\"label\":\"元素分割方式：SAM3\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"a6437e0a-baf5-4a61-9f7a-fef7534a97d9\",\"label\":\"元素分割方式：RMBG\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"3b04f4b4-ee73-4a87-981e-a535d0b1c462\",\"label\":\"是否开启视角转换？\",\"value\":false,\"parent_id\":null}]"
+        "[{\"id\":\"b3b29d1b-ed49-4742-8d95-2a65b8984f24\",\"label\":\"是否使用提示词模板？\",\"value\":true,\"parent_id\":null},{\"id\":\"d49b9da7-d3a8-4def-85dd-e56adfbe0c70\",\"label\":\"是否在空间中生成示意人物？\",\"value\":false,\"parent_id\":null},{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":true,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":true,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"b595341b-1da5-44f8-9e51-3ffd9553de7b\",\"label\":\"元素分割方式：SAM3\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"a6437e0a-baf5-4a61-9f7a-fef7534a97d9\",\"label\":\"元素分割方式：RMBG\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"3b04f4b4-ee73-4a87-981e-a535d0b1c462\",\"label\":\"是否开启视角转换？\",\"value\":false,\"parent_id\":null}]"
       ],
       "widgets_values_named": {
-        "config_json": "[{\"id\":\"b3b29d1b-ed49-4742-8d95-2a65b8984f24\",\"label\":\"是否使用提示词模板？\",\"value\":true,\"parent_id\":null},{\"id\":\"d49b9da7-d3a8-4def-85dd-e56adfbe0c70\",\"label\":\"是否在空间中生成示意人物？\",\"value\":false,\"parent_id\":null},{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":false,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"b595341b-1da5-44f8-9e51-3ffd9553de7b\",\"label\":\"元素分割方式：SAM3\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"a6437e0a-baf5-4a61-9f7a-fef7534a97d9\",\"label\":\"元素分割方式：RMBG\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"3b04f4b4-ee73-4a87-981e-a535d0b1c462\",\"label\":\"是否开启视角转换？\",\"value\":false,\"parent_id\":null}]"
+        "config_json": "[{\"id\":\"b3b29d1b-ed49-4742-8d95-2a65b8984f24\",\"label\":\"是否使用提示词模板？\",\"value\":true,\"parent_id\":null},{\"id\":\"d49b9da7-d3a8-4def-85dd-e56adfbe0c70\",\"label\":\"是否在空间中生成示意人物？\",\"value\":false,\"parent_id\":null},{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":true,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":true,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"b595341b-1da5-44f8-9e51-3ffd9553de7b\",\"label\":\"元素分割方式：SAM3\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"a6437e0a-baf5-4a61-9f7a-fef7534a97d9\",\"label\":\"元素分割方式：RMBG\",\"value\":false,\"parent_id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"exclusive_group_id\":\"b1cda869-7e8b-4b5d-bdef-7b76afed6513\"},{\"id\":\"3b04f4b4-ee73-4a87-981e-a535d0b1c462\",\"label\":\"是否开启视角转换？\",\"value\":false,\"parent_id\":null}]"
       }
     },
     {
@@ -1603,7 +1614,7 @@
         147.3125
       ],
       "flags": {},
-      "order": 19,
+      "order": 21,
       "mode": 0,
       "inputs": [
         {
@@ -1655,7 +1666,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 36,
+      "order": 35,
       "mode": 0,
       "inputs": [
         {
@@ -1698,7 +1709,7 @@
         381.03125
       ],
       "flags": {},
-      "order": 44,
+      "order": 42,
       "mode": 0,
       "inputs": [
         {
@@ -1781,9 +1792,27 @@
         212.625
       ],
       "flags": {},
-      "order": 23,
+      "order": 26,
       "mode": 4,
       "inputs": [
+        {
+          "localized_name": "delimiter",
+          "name": "delimiter",
+          "type": "STRING",
+          "widget": {
+            "name": "delimiter"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "clean_whitespace",
+          "name": "clean_whitespace",
+          "type": "COMBO",
+          "widget": {
+            "name": "clean_whitespace"
+          },
+          "link": null
+        },
         {
           "localized_name": "text_a",
           "name": "text_a",
@@ -1810,24 +1839,6 @@
           "name": "text_d",
           "shape": 7,
           "type": "STRING",
-          "link": null
-        },
-        {
-          "localized_name": "delimiter",
-          "name": "delimiter",
-          "type": "STRING",
-          "widget": {
-            "name": "delimiter"
-          },
-          "link": null
-        },
-        {
-          "localized_name": "clean_whitespace",
-          "name": "clean_whitespace",
-          "type": "COMBO",
-          "widget": {
-            "name": "clean_whitespace"
-          },
           "link": null
         }
       ],
@@ -1923,7 +1934,7 @@
         26
       ],
       "flags": {},
-      "order": 20,
+      "order": 23,
       "mode": 4,
       "inputs": [
         {
@@ -1961,7 +1972,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 40,
+      "order": 38,
       "mode": 0,
       "inputs": [
         {
@@ -2006,7 +2017,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 41,
+      "order": 39,
       "mode": 0,
       "inputs": [
         {
@@ -2209,7 +2220,7 @@
         388
       ],
       "flags": {},
-      "order": 46,
+      "order": 44,
       "mode": 4,
       "inputs": [
         {
@@ -2281,7 +2292,7 @@
           "name": "model.images.image_1",
           "shape": 7,
           "type": "IMAGE",
-          "link": 1801
+          "link": 1976
         },
         {
           "localized_name": "image_2",
@@ -2324,7 +2335,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1802
+            1977
           ]
         }
       ],
@@ -2371,7 +2382,7 @@
         408
       ],
       "flags": {},
-      "order": 55,
+      "order": 53,
       "mode": 0,
       "inputs": [
         {
@@ -2443,14 +2454,14 @@
           "name": "model.images.image_1",
           "shape": 7,
           "type": "IMAGE",
-          "link": 1799
+          "link": 1974
         },
         {
           "localized_name": "image_2",
           "name": "model.images.image_2",
           "shape": 7,
           "type": "IMAGE",
-          "link": 1800
+          "link": 1975
         },
         {
           "localized_name": "image_3",
@@ -2616,7 +2627,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 28,
+      "order": 31,
       "mode": 0,
       "inputs": [
         {
@@ -2649,7 +2660,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 27,
+      "order": 30,
       "mode": 0,
       "inputs": [
         {
@@ -2680,7 +2691,7 @@
         216
       ],
       "flags": {},
-      "order": 29,
+      "order": 32,
       "mode": 0,
       "inputs": [
         {
@@ -2711,7 +2722,7 @@
         494.46875
       ],
       "flags": {},
-      "order": 53,
+      "order": 51,
       "mode": 0,
       "inputs": [
         {
@@ -2727,7 +2738,7 @@
           "name": "images",
           "type": "IMAGE",
           "links": [
-            1800
+            1975
           ]
         }
       ],
@@ -2748,7 +2759,7 @@
         408
       ],
       "flags": {},
-      "order": 54,
+      "order": 52,
       "mode": 4,
       "inputs": [
         {
@@ -2821,14 +2832,14 @@
           "name": "model.images.image_1",
           "shape": 7,
           "type": "IMAGE",
-          "link": 1802
+          "link": 1977
         },
         {
           "localized_name": "image_2",
           "name": "model.images.image_2",
           "shape": 7,
           "type": "IMAGE",
-          "link": 1803
+          "link": 1978
         },
         {
           "localized_name": "image_3",
@@ -2916,7 +2927,7 @@
         553.90625
       ],
       "flags": {},
-      "order": 56,
+      "order": 22,
       "mode": 0,
       "inputs": [
         {
@@ -2932,7 +2943,7 @@
           "name": "images",
           "type": "IMAGE",
           "links": [
-            1799
+            1974
           ]
         }
       ],
@@ -3008,13 +3019,13 @@
         "boolean_get_include_root": true,
         "boolean_get_width": 410,
         "Node name for S&R": "BooleanListHierarchyGet",
-        "boolean_get_snapshot": "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":false,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
+        "boolean_get_snapshot": "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":true,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":true,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
       },
       "widgets_values": [
-        "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":false,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
+        "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":true,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":true,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
       ],
       "widgets_values_named": {
-        "config_json": "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":false,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
+        "config_json": "{\"version\":2,\"valid\":true,\"source_node_id\":\"928\",\"root_item_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"include_root\":true,\"items\":[{\"id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"label\":\"是否使用空间参考图？\",\"value\":true,\"parent_id\":null},{\"id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"label\":\"是否指定编辑区域？\",\"value\":true,\"parent_id\":\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\"},{\"id\":\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"label\":\"在编辑区域生成指定内容（文生图）\",\"value\":false,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\"},{\"id\":\"37fa1799-6867-4c1f-8a37-acfd2632193e\",\"label\":\"将参考元素替换到编辑区域\",\"value\":true,\"parent_id\":\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"exclusive_group_id\":\"79956191-8e3c-4c48-995c-a4effe82f261\",\"requires_ids\":[\"29524db6-4079-4408-b648-9e0642ddd941\"]},{\"id\":\"29524db6-4079-4408-b648-9e0642ddd941\",\"label\":\"是否使用元素参考图？\",\"value\":true,\"parent_id\":null}],\"output_item_ids\":[\"48d30b91-fe23-4a5c-b766-904f29b2dd5d\",\"5ce3dc89-c3d0-42fc-a4f1-28125899e1e2\",\"4a01cdeb-c462-4188-b090-62752b8517ec\",\"37fa1799-6867-4c1f-8a37-acfd2632193e\"]}"
       }
     },
     {
@@ -3031,7 +3042,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 32,
+      "order": 13,
       "mode": 4,
       "inputs": [
         {
@@ -3064,7 +3075,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 33,
+      "order": 14,
       "mode": 4,
       "inputs": [
         {
@@ -3095,7 +3106,7 @@
         216
       ],
       "flags": {},
-      "order": 35,
+      "order": 15,
       "mode": 4,
       "inputs": [
         {
@@ -3128,7 +3139,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 57,
+      "order": 54,
       "mode": 0,
       "inputs": [
         {
@@ -3167,7 +3178,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 31,
+      "order": 34,
       "mode": 0,
       "inputs": [
         {
@@ -3200,7 +3211,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 30,
+      "order": 33,
       "mode": 0,
       "inputs": [
         {
@@ -3233,7 +3244,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 25,
+      "order": 28,
       "mode": 0,
       "inputs": [
         {
@@ -3266,7 +3277,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 26,
+      "order": 29,
       "mode": 0,
       "inputs": [
         {
@@ -3299,7 +3310,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 34,
+      "order": 16,
       "mode": 4,
       "inputs": [
         {
@@ -3332,7 +3343,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 58,
+      "order": 55,
       "mode": 0,
       "inputs": [
         {
@@ -3375,7 +3386,7 @@
         502.625
       ],
       "flags": {},
-      "order": 13,
+      "order": 17,
       "mode": 0,
       "inputs": [
         {
@@ -3438,7 +3449,7 @@
         626.71875
       ],
       "flags": {},
-      "order": 50,
+      "order": 48,
       "mode": 0,
       "inputs": [
         {
@@ -3475,7 +3486,7 @@
       "flags": {
         "collapsed": false
       },
-      "order": 14,
+      "order": 18,
       "mode": 0,
       "inputs": [
         {
@@ -3527,7 +3538,7 @@
       "flags": {
         "collapsed": true
       },
-      "order": 15,
+      "order": 19,
       "mode": 0,
       "inputs": [],
       "outputs": [
@@ -3565,7 +3576,7 @@
         578.84375
       ],
       "flags": {},
-      "order": 38,
+      "order": 36,
       "mode": 0,
       "inputs": [
         {
@@ -3586,128 +3597,6 @@
       "title": "最终展厅输出",
       "properties": {
         "Node name for S&R": "PreviewImage"
-      }
-    },
-    {
-      "id": 1088,
-      "type": "LoadImage",
-      "pos": [
-        -81231.50739608063,
-        6072.879855331448
-      ],
-      "size": [
-        315,
-        315
-      ],
-      "flags": {},
-      "order": 16,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "图像",
-          "name": "image",
-          "type": "COMBO",
-          "widget": {
-            "name": "image"
-          },
-          "link": null
-        },
-        {
-          "localized_name": "选择文件上传",
-          "name": "upload",
-          "type": "IMAGEUPLOAD",
-          "widget": {
-            "name": "upload"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "图像",
-          "name": "IMAGE",
-          "type": "IMAGE",
-          "links": null
-        },
-        {
-          "localized_name": "遮罩",
-          "name": "MASK",
-          "type": "MASK",
-          "links": null
-        }
-      ],
-      "title": "App Mode · 局部修改",
-      "properties": {
-        "Node name for S&R": "LoadImage"
-      },
-      "widgets_values": [
-        "",
-        "image"
-      ],
-      "widgets_values_named": {
-        "image": "",
-        "upload": "image"
-      }
-    },
-    {
-      "id": 1089,
-      "type": "LoadImage",
-      "pos": [
-        -80881.50739608063,
-        6072.879855331448
-      ],
-      "size": [
-        315,
-        315
-      ],
-      "flags": {},
-      "order": 17,
-      "mode": 0,
-      "inputs": [
-        {
-          "localized_name": "图像",
-          "name": "image",
-          "type": "COMBO",
-          "widget": {
-            "name": "image"
-          },
-          "link": null
-        },
-        {
-          "localized_name": "选择文件上传",
-          "name": "upload",
-          "type": "IMAGEUPLOAD",
-          "widget": {
-            "name": "upload"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "localized_name": "图像",
-          "name": "IMAGE",
-          "type": "IMAGE",
-          "links": null
-        },
-        {
-          "localized_name": "遮罩",
-          "name": "MASK",
-          "type": "MASK",
-          "links": null
-        }
-      ],
-      "title": "App Mode · 抠图",
-      "properties": {
-        "Node name for S&R": "LoadImage"
-      },
-      "widgets_values": [
-        "",
-        "image"
-      ],
-      "widgets_values_named": {
-        "image": "",
-        "upload": "image"
       }
     }
   ],
@@ -3753,14 +3642,6 @@
       "INT"
     ],
     [
-      1110,
-      749,
-      0,
-      748,
-      1,
-      "MASK"
-    ],
-    [
       1111,
       747,
       0,
@@ -3801,42 +3682,10 @@
       "COLORCODE"
     ],
     [
-      1452,
-      928,
-      0,
-      790,
-      6,
-      "BOOLEAN"
-    ],
-    [
-      1453,
-      928,
-      2,
-      790,
-      7,
-      "BOOLEAN"
-    ],
-    [
-      1454,
-      928,
-      6,
-      790,
-      9,
-      "BOOLEAN"
-    ],
-    [
       1474,
       674,
       0,
       935,
-      0,
-      "IMAGE"
-    ],
-    [
-      1522,
-      965,
-      0,
-      699,
       0,
       "IMAGE"
     ],
@@ -3854,22 +3703,6 @@
       0,
       966,
       0,
-      "STRING"
-    ],
-    [
-      1539,
-      968,
-      0,
-      969,
-      0,
-      "STRING"
-    ],
-    [
-      1540,
-      784,
-      0,
-      969,
-      1,
       "STRING"
     ],
     [
@@ -3921,68 +3754,12 @@
       "INT"
     ],
     [
-      1672,
-      969,
-      0,
-      1035,
-      0,
-      "STRING"
-    ],
-    [
-      1673,
-      843,
-      0,
-      1035,
-      9,
-      "MASK"
-    ],
-    [
-      1675,
-      989,
-      0,
-      1035,
-      3,
-      "INT"
-    ],
-    [
-      1676,
-      990,
-      0,
-      1035,
-      4,
-      "INT"
-    ],
-    [
-      1690,
-      966,
-      0,
-      1040,
-      0,
-      "STRING"
-    ],
-    [
       1705,
       735,
       0,
       979,
       0,
       "IMAGE"
-    ],
-    [
-      1707,
-      1049,
-      1,
-      1053,
-      0,
-      "BOOLEAN"
-    ],
-    [
-      1708,
-      1049,
-      1,
-      1051,
-      0,
-      "BOOLEAN"
     ],
     [
       1709,
@@ -4001,30 +3778,6 @@
       "IMAGE"
     ],
     [
-      1712,
-      1049,
-      2,
-      1054,
-      0,
-      "BOOLEAN"
-    ],
-    [
-      1722,
-      987,
-      0,
-      1058,
-      3,
-      "INT"
-    ],
-    [
-      1723,
-      988,
-      0,
-      1058,
-      4,
-      "INT"
-    ],
-    [
       1728,
       674,
       0,
@@ -4039,38 +3792,6 @@
       1067,
       0,
       "IMAGE"
-    ],
-    [
-      1758,
-      1063,
-      0,
-      1069,
-      0,
-      "BOOLEAN"
-    ],
-    [
-      1759,
-      1063,
-      0,
-      1068,
-      0,
-      "BOOLEAN"
-    ],
-    [
-      1760,
-      1049,
-      0,
-      1070,
-      0,
-      "BOOLEAN"
-    ],
-    [
-      1761,
-      1049,
-      0,
-      1071,
-      0,
-      "BOOLEAN"
     ],
     [
       1767,
@@ -4105,6 +3826,198 @@
       "IMAGE"
     ],
     [
+      1522,
+      965,
+      0,
+      699,
+      5,
+      "IMAGE"
+    ],
+    [
+      1110,
+      749,
+      0,
+      748,
+      4,
+      "MASK"
+    ],
+    [
+      1539,
+      968,
+      0,
+      969,
+      2,
+      "STRING"
+    ],
+    [
+      1540,
+      784,
+      0,
+      969,
+      3,
+      "STRING"
+    ],
+    [
+      1690,
+      966,
+      0,
+      1040,
+      0,
+      "STRING"
+    ],
+    [
+      1974,
+      1061,
+      0,
+      1040,
+      7,
+      "IMAGE"
+    ],
+    [
+      1975,
+      1056,
+      0,
+      1040,
+      8,
+      "IMAGE"
+    ],
+    [
+      1672,
+      969,
+      0,
+      1035,
+      0,
+      "STRING"
+    ],
+    [
+      1675,
+      989,
+      0,
+      1035,
+      3,
+      "INT"
+    ],
+    [
+      1676,
+      990,
+      0,
+      1035,
+      4,
+      "INT"
+    ],
+    [
+      1976,
+      673,
+      0,
+      1035,
+      7,
+      "IMAGE"
+    ],
+    [
+      1673,
+      843,
+      0,
+      1035,
+      9,
+      "MASK"
+    ],
+    [
+      1722,
+      987,
+      0,
+      1058,
+      3,
+      "INT"
+    ],
+    [
+      1723,
+      988,
+      0,
+      1058,
+      4,
+      "INT"
+    ],
+    [
+      1977,
+      1035,
+      0,
+      1058,
+      7,
+      "IMAGE"
+    ],
+    [
+      1978,
+      851,
+      0,
+      1058,
+      8,
+      "IMAGE"
+    ],
+    [
+      1760,
+      1049,
+      0,
+      1070,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1761,
+      1049,
+      0,
+      1071,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1707,
+      1049,
+      1,
+      1053,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1708,
+      1049,
+      1,
+      1051,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1712,
+      1049,
+      2,
+      1054,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1758,
+      1063,
+      0,
+      1069,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1759,
+      1063,
+      0,
+      1068,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      1452,
+      928,
+      0,
+      790,
+      6,
+      "BOOLEAN"
+    ],
+    [
       1778,
       928,
       1,
@@ -4113,44 +4026,20 @@
       "BOOLEAN"
     ],
     [
-      1799,
-      1061,
-      0,
-      1040,
+      1453,
+      928,
+      2,
+      790,
       7,
-      "IMAGE"
+      "BOOLEAN"
     ],
     [
-      1800,
-      1056,
-      0,
-      1040,
-      8,
-      "IMAGE"
-    ],
-    [
-      1801,
-      673,
-      0,
-      1035,
-      7,
-      "IMAGE"
-    ],
-    [
-      1802,
-      1035,
-      0,
-      1058,
-      7,
-      "IMAGE"
-    ],
-    [
-      1803,
-      851,
-      0,
-      1058,
-      8,
-      "IMAGE"
+      1454,
+      928,
+      6,
+      790,
+      9,
+      "BOOLEAN"
     ]
   ],
   "groups": [
@@ -4342,8 +4231,8 @@
         "version": 1,
         "state": {
           "lastGroupId": 127,
-          "lastNodeId": 1089,
-          "lastLinkId": 1803,
+          "lastNodeId": 1090,
+          "lastLinkId": 1978,
           "lastRerouteId": 29
         },
         "revision": 0,
@@ -4511,6 +4400,15 @@
                 "link": 231
               },
               {
+                "localized_name": "提示词",
+                "name": "prompt",
+                "type": "STRING",
+                "widget": {
+                  "name": "prompt"
+                },
+                "link": null
+              },
+              {
                 "localized_name": "vae",
                 "name": "vae",
                 "shape": 7,
@@ -4536,15 +4434,6 @@
                 "name": "image3",
                 "shape": 7,
                 "type": "IMAGE",
-                "link": null
-              },
-              {
-                "localized_name": "提示词",
-                "name": "prompt",
-                "type": "STRING",
-                "widget": {
-                  "name": "prompt"
-                },
                 "link": null
               }
             ],
@@ -4601,6 +4490,15 @@
                 "link": 236
               },
               {
+                "localized_name": "提示词",
+                "name": "prompt",
+                "type": "STRING",
+                "widget": {
+                  "name": "prompt"
+                },
+                "link": 253
+              },
+              {
                 "localized_name": "vae",
                 "name": "vae",
                 "shape": 7,
@@ -4627,15 +4525,6 @@
                 "shape": 7,
                 "type": "IMAGE",
                 "link": null
-              },
-              {
-                "localized_name": "提示词",
-                "name": "prompt",
-                "type": "STRING",
-                "widget": {
-                  "name": "prompt"
-                },
-                "link": 253
               }
             ],
             "outputs": [
@@ -5092,24 +4981,6 @@
                 "link": 238
               },
               {
-                "localized_name": "正面条件",
-                "name": "positive",
-                "type": "CONDITIONING",
-                "link": 239
-              },
-              {
-                "localized_name": "负面条件",
-                "name": "negative",
-                "type": "CONDITIONING",
-                "link": 240
-              },
-              {
-                "localized_name": "Latent图像",
-                "name": "latent_image",
-                "type": "LATENT",
-                "link": 241
-              },
-              {
                 "localized_name": "种子",
                 "name": "seed",
                 "type": "INT",
@@ -5155,6 +5026,24 @@
                 "link": null
               },
               {
+                "localized_name": "正面条件",
+                "name": "positive",
+                "type": "CONDITIONING",
+                "link": 239
+              },
+              {
+                "localized_name": "负面条件",
+                "name": "negative",
+                "type": "CONDITIONING",
+                "link": 240
+              },
+              {
+                "localized_name": "Latent图像",
+                "name": "latent_image",
+                "type": "LATENT",
+                "link": 241
+              },
+              {
                 "localized_name": "降噪",
                 "name": "denoise",
                 "type": "FLOAT",
@@ -5187,7 +5076,7 @@
               "ver": "0.5.1"
             },
             "widgets_values": [
-              115863561082851,
+              49787948724006,
               "randomize",
               4,
               1,
@@ -5196,7 +5085,7 @@
               1
             ],
             "widgets_values_named": {
-              "seed": 115863561082851,
+              "seed": 49787948724006,
               "control_after_generate": "randomize",
               "steps": 4,
               "cfg": 1,
@@ -5611,44 +5500,12 @@
             "type": "CLIP"
           },
           {
-            "id": 232,
-            "origin_id": 681,
-            "origin_slot": 0,
-            "target_id": 682,
-            "target_slot": 1,
-            "type": "VAE"
-          },
-          {
-            "id": 233,
-            "origin_id": 696,
-            "origin_slot": 0,
-            "target_id": 682,
-            "target_slot": 2,
-            "type": "IMAGE"
-          },
-          {
             "id": 236,
             "origin_id": 694,
             "origin_slot": 0,
             "target_id": 683,
             "target_slot": 0,
             "type": "CLIP"
-          },
-          {
-            "id": 237,
-            "origin_id": 681,
-            "origin_slot": 0,
-            "target_id": 683,
-            "target_slot": 1,
-            "type": "VAE"
-          },
-          {
-            "id": 249,
-            "origin_id": 696,
-            "origin_slot": 0,
-            "target_id": 683,
-            "target_slot": 2,
-            "type": "IMAGE"
           },
           {
             "id": 251,
@@ -5731,38 +5588,6 @@
             "type": "MODEL"
           },
           {
-            "id": 239,
-            "origin_id": 684,
-            "origin_slot": 0,
-            "target_id": 691,
-            "target_slot": 1,
-            "type": "CONDITIONING"
-          },
-          {
-            "id": 240,
-            "origin_id": 686,
-            "origin_slot": 0,
-            "target_id": 691,
-            "target_slot": 2,
-            "type": "CONDITIONING"
-          },
-          {
-            "id": 241,
-            "origin_id": 689,
-            "origin_slot": 0,
-            "target_id": 691,
-            "target_slot": 3,
-            "type": "LATENT"
-          },
-          {
-            "id": 253,
-            "origin_id": -10,
-            "origin_slot": 0,
-            "target_id": 683,
-            "target_slot": 5,
-            "type": "STRING"
-          },
-          {
             "id": 246,
             "origin_id": -10,
             "origin_slot": 1,
@@ -5785,6 +5610,70 @@
             "target_id": 695,
             "target_slot": 1,
             "type": "COMBO"
+          },
+          {
+            "id": 232,
+            "origin_id": 681,
+            "origin_slot": 0,
+            "target_id": 682,
+            "target_slot": 2,
+            "type": "VAE"
+          },
+          {
+            "id": 233,
+            "origin_id": 696,
+            "origin_slot": 0,
+            "target_id": 682,
+            "target_slot": 3,
+            "type": "IMAGE"
+          },
+          {
+            "id": 237,
+            "origin_id": 681,
+            "origin_slot": 0,
+            "target_id": 683,
+            "target_slot": 2,
+            "type": "VAE"
+          },
+          {
+            "id": 249,
+            "origin_id": 696,
+            "origin_slot": 0,
+            "target_id": 683,
+            "target_slot": 3,
+            "type": "IMAGE"
+          },
+          {
+            "id": 253,
+            "origin_id": -10,
+            "origin_slot": 0,
+            "target_id": 683,
+            "target_slot": 1,
+            "type": "STRING"
+          },
+          {
+            "id": 239,
+            "origin_id": 684,
+            "origin_slot": 0,
+            "target_id": 691,
+            "target_slot": 6,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 240,
+            "origin_id": 686,
+            "origin_slot": 0,
+            "target_id": 691,
+            "target_slot": 7,
+            "type": "CONDITIONING"
+          },
+          {
+            "id": 241,
+            "origin_id": 689,
+            "origin_slot": 0,
+            "target_id": 691,
+            "target_slot": 8,
+            "type": "LATENT"
           }
         ],
         "extra": {

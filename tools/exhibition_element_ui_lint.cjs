@@ -178,11 +178,12 @@ async function checkExhibitionLayoutRecovery(page) {
     const root = page.getByTestId('linear-widgets');
     const reference = root.locator('.cnl-expo-original');
     const features = root.getByRole('group', { name: '功能列表' });
+    const featureHeading = root.getByRole('heading', { name: '功能列表' });
     const generation = root.locator('.cnl-generation-panel');
     const nativeUpload = root.locator('[data-widget-key$=":674:image"]');
     const hierarchyKey = ':928:boolean_hierarchy_editor';
     await stage(page, '效果图生成').click();
-    await visible(features);
+    await visible(featureHeading);
     const template = button(features, '提示词模板');
     if (await template.getAttribute('aria-expanded') === 'false') await template.press('Enter');
     const settings = generationSettings(generation);
@@ -194,14 +195,14 @@ async function checkExhibitionLayoutRecovery(page) {
     await settings.press('Enter');
     await visible(popup);
     await visible(prompt);
-    await visible(features);
+    await visible(featureHeading);
     await template.press('Enter');
     await hidden(details);
     const collapsed = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
     await openAppMode(page, collapsed);
     await visible(prompt);
     await hidden(popup);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(details);
     assert.equal(await prompt.inputValue(), promptText);
     await template.press('Enter');
@@ -214,7 +215,7 @@ async function checkExhibitionLayoutRecovery(page) {
         element.querySelectorAll(':scope > [data-cnl-expo-row]:not([data-widget-key]), :scope > .cnl-generation-panel')
             .forEach(row => row.remove());
     });
-    await features.waitFor({ state: 'visible', timeout: 4000 });
+    await featureHeading.waitFor({ state: 'visible', timeout: 4000 });
     await visible(reference);
     await visible(generation);
     await hidden(nativeUpload);
@@ -224,10 +225,10 @@ async function checkExhibitionLayoutRecovery(page) {
         globalThis.comfyAPI.app.app.rootGraph.getNodeById(928).mode = value;
     }, mode);
     await setHierarchyMode(4);
-    await hidden(features);
+    await hidden(featureHeading);
     await visible(nativeUpload);
     await setHierarchyMode(0);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(nativeUpload);
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
 
@@ -238,14 +239,14 @@ async function checkExhibitionLayoutRecovery(page) {
     await toggleAppMode(page);
     await openAppMode(page, withoutHierarchyRow);
     assert.equal(await root.locator('[data-widget-key$="' + hierarchyKey + '"]').count(), 0);
-    await visible(features);
+    await visible(featureHeading);
     await visible(reference);
     await hidden(nativeUpload);
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
 
     await toggleAppMode(page);
     await openAppMode(page, saved);
-    await visible(features);
+    await visible(featureHeading);
     await hidden(root.locator('[data-widget-key$="' + hierarchyKey + '"]'));
     assert.equal(await template.getAttribute('aria-expanded'), 'true');
     console.log('PASS 展厅布局恢复：同容器控件脱离、无原生选项挂载点、旁路、模式往返和保存后重开。');
@@ -656,7 +657,7 @@ async function checkFeatureSelection(root) {
     const template = button(features, '提示词模板');
     const elements = button(features, '元素参考');
     const visual = control => control.evaluate(el => ({
-        background: getComputedStyle(el.parentElement).backgroundColor,
+        background: getComputedStyle(el).backgroundColor,
         glyph: getComputedStyle(el.querySelector('.cnl-expo-chevron'), '::before').content,
     }));
     const neutral = (await visual(template)).background;
@@ -739,6 +740,42 @@ async function checkBadgeStageTabs(page) {
     console.log('PASS 徽章页签：宽窄侧栏切换和保存重开后，尺寸、间距和字体一致，键盘焦点可见。');
 }
 
+async function checkVerticalFeatures(page, root, theme, themeSwitch, template) {
+    const people = root.getByRole('switch', { name: '人物参考启用' });
+    const peopleEnabled = await people.isChecked();
+    const detail = template.locator('textarea');
+    const value = await detail.inputValue();
+    const boxes = await Promise.all([people, themeSwitch, theme, template].map(control => control.boundingBox()));
+    const [peopleBox, switchBox, titleBox, templateBox] = boxes;
+    assert.ok(peopleBox.y < switchBox.y && Math.abs(peopleBox.x - switchBox.x) <= 1);
+    assert.ok(switchBox.x + switchBox.width < titleBox.x && templateBox.x >= titleBox.x);
+    await theme.press('Tab');
+    assert.ok(await template.evaluate(node => node.contains(document.activeElement)));
+    const panel = theme.locator('..');
+    const workingColor = await theme.evaluate(node => getComputedStyle(node).color);
+    await themeSwitch.press('Space');
+    await hidden(template);
+    await visible(theme.and(page.locator(':disabled[aria-expanded="false"]')));
+    assert.equal(await theme.getAttribute('aria-expanded'), 'false');
+    assert.equal(await panel.getAttribute('data-disabled'), '');
+    assert.notEqual(await theme.evaluate(node => getComputedStyle(node).color), workingColor);
+    assert.ok(await themeSwitch.evaluate(node => node === document.activeElement && node.matches(':focus-visible')));
+    assert.equal(await people.isChecked(), peopleEnabled);
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await openAppMode(page, saved);
+    await hidden(template);
+    assert.equal(await themeSwitch.isChecked(), false);
+    await themeSwitch.press('Space');
+    await visible(template);
+    assert.equal(await detail.inputValue(), value);
+    await theme.press('Enter');
+    await hidden(template);
+    assert.equal(await themeSwitch.isChecked(), true);
+    await theme.press('Enter');
+    await visible(template);
+    console.log('PASS 展厅功能列表：开关左对齐，关闭自动折叠和置灰，重载后恢复开关和配置。');
+}
+
 async function checkExhibitionV2(page) {
     assert.ok(existsSync(v2WorkflowPath),
         'The v2 workflow is unavailable. Set CNL_EXHIBITION_V2_WORKFLOW to the delivered template path.');
@@ -781,7 +818,7 @@ async function checkExhibitionV2(page) {
     if (!(await themeSwitch.isChecked())) await themeSwitch.click();
     if (await theme.getAttribute('aria-expanded') === 'false') await theme.press('Enter');
     await visible(template);
-    for (const [width, height, sidebar, sideBySide] of [[1440, 940, 680, true], [960, 720, 340, false]]) {
+    for (const [width, height, sidebar, sideBySide] of [[1440, 940, 680, true], [960, 720, 340, false], [800, 720, 312, false]]) {
         await page.setViewportSize({ width, height });
         await resizeSidebar(page, sidebar);
         const [space, other] = await Promise.all(cards.map(card => card.boundingBox()));
@@ -799,17 +836,25 @@ async function checkExhibitionV2(page) {
             const secondReference = bounds('.cnl-expo-reference-pair > section:last-child .cnl-expo-reference-heading');
             const handles = [...element.querySelectorAll('.cnl-expo-reference-pair .cnl-preview-resize')];
             const lastHandleBottom = Math.max(...handles.map(handle => handle.getBoundingClientRect().bottom));
-            const feature = bounds('.cnl-expo-card-header');
-            const lastField = bounds('.gpt-image-preset-selector textarea');
-            const featureBottom = bounds('.cnl-expo-card-end').bottom;
+            const template = element.querySelector('.gpt-image-preset-selector');
+            const config = bounds('.cnl-expo-chip-title[aria-expanded="true"]');
+            const thumbnails = bounds('.gpt-image-preset-thumbnails');
+            const detailBottom = bounds('.cnl-expo-detail-end').bottom;
             const generation = bounds('.cnl-generation-panel');
             const prompt = bounds('.cnl-generation-prompt textarea');
+            if (thumbnails.top - config.bottom > 16) throw new Error('The configuration must begin below its title.');
+            const controls = template.querySelectorAll('button, select, input, textarea, .gpt-image-preset-color-opacity');
+            for (const control of controls) {
+                const rect = control.getBoundingClientRect();
+                if (rect.left < config.left || rect.right > config.right || rect.bottom > detailBottom) {
+                    throw new Error(`Template control ${control.ariaLabel || control.name || control.textContent || control.type} overflows the configuration card.`);
+                }
+            }
             return [firstReference.left - pair.left, firstReference.top - pair.top, pair.right - secondReference.right,
-                pair.bottom - lastHandleBottom, lastField.left - feature.left, feature.right - lastField.right,
-                featureBottom - lastField.bottom, prompt.left - generation.left, generation.right - prompt.right];
+                pair.bottom - lastHandleBottom, prompt.left - generation.left, generation.right - prompt.right];
         });
         assert.ok(insets.every(inset => Math.abs(inset - 13) <= 1),
-            `References, expanded template and generation must share the 12px content inset plus border, got ${insets}.`);
+            `References and generation must share the 12px content inset plus border, got ${insets}.`);
         assert.ok(await template.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
             'The expanded theme controls must fit within the card inset.');
         for (const preview of previews) {
@@ -822,6 +867,7 @@ async function checkExhibitionV2(page) {
         }
         await checkBuildCardOrder(root);
     }
+    await checkVerticalFeatures(page, root, theme, themeSwitch, template);
     const firstHandle = cards[0].getByRole('separator', { name: '调整空间参考图预览高度' });
     const secondHandle = cards[1].getByRole('separator', { name: '调整其他参考图预览高度' });
     const firstFrame = cards[0].locator('.cnl-expo-reference-frame');
@@ -1371,7 +1417,7 @@ async function lint() {
         await visible(methods);
         await page.waitForFunction(() => document.querySelector('[data-cnl-expo-row="element-image"] img')?.naturalWidth > 0);
         await resizeSidebar(page, 680);
-        await checkPreview(preview, methods, 550, Infinity);
+        await checkPreview(preview, methods, 510, Infinity);
         await checkNativeChrome(page, '元素参考');
         assert.ok((await preview.boundingBox()).y < (await methods.boundingBox()).y,
             'Put the reference image before the segmentation method.');
@@ -1384,7 +1430,7 @@ async function lint() {
             await visible(main);
             await hidden(other);
             await visible(advanced);
-            await checkPreview(preview, methods, 550, Infinity);
+            await checkPreview(preview, methods, 510, Infinity);
             await checkNativeChrome(page, name);
             assert.ok((await methods.boundingBox()).y < (await main.boundingBox()).y &&
                 (await main.boundingBox()).y < (await advanced.boundingBox()).y,

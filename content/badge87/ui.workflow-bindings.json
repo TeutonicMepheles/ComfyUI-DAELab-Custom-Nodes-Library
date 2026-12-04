@@ -1,5 +1,5 @@
 {
-  "file": "user/default/workflows/#8.7 - Badge Workflow.json",
+  "file": "tests/fixtures/workflows/#8.7 - Badge Workflow.json",
   "bindings": [
     {
       "key": "workflow.default_001",

@@ -11,7 +11,7 @@ import {
 } from '../web/exhibition_generation_model.mjs';
 import { REGION_KEY } from '../web/image_editing_model.mjs';
 
-const workflows = new URL('../user/default/workflows/', import.meta.url);
+const workflows = new URL('./fixtures/workflows/', import.meta.url);
 const readWorkflow = label => JSON.parse(readFileSync(new URL(encodeURIComponent(
     readdirSync(workflows).find(name => name.startsWith('CNL-' + label)),
 ), workflows), 'utf8'));

@@ -5,7 +5,7 @@ import {classifyPresets, DEFAULT_CONFIG, editDimension, validateDimensions, gene
 import {readHierarchyState} from '../web/badge_app_layout_model.mjs';
 import {initializePromptOnlyBuild,isPromptOnlyBuild} from '../web/badge_generation_model.mjs';
 function fixture(){
- const g=JSON.parse(readFileSync(new URL('../user/default/workflows/%238.6-UI%20-%20Badge%20App%20Mode%20Prototype.json',import.meta.url)));
+ const g=JSON.parse(readFileSync(new URL('./fixtures/workflows/%238.6-UI%20-%20Badge%20App%20Mode%20Prototype.json',import.meta.url)));
  g.getNodeById=id=>g.nodes.find(n=>String(n.id)===String(id));
  for(const n of g.nodes)n.mode=0;
  const h=readHierarchyState(g.getNodeById(95));

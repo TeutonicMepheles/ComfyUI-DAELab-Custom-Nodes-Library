@@ -13,7 +13,7 @@ clears stale map inputs, rejects `color_map` requests, and reports version 8.8.
 The authoritative region preview applies the same policy. Shared App Mode Bypass
 includes the new executor. No segmentation or material semantics are changed.
 
-Build with `python tools/build_badge88_target_workflow.py`. It generates repository
+The [original generator](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/tools/build_badge88_target_workflow.py) generated
 and workspace workflow copies independently from their respective 8.7 files,
 verifies that 8.7 stays byte-identical, and preserves the old 8.8 as
 `#8.8-Legacy - Badge Local Materials.json` before replacement.
@@ -63,7 +63,7 @@ and build/studio execution delegate to the unchanged 8.7 backend implementation.
 - GPT image generation and visual material quality have **not** been accepted by
   this run. Browser/queue smoke uses a synthetic fixture and no paid model calls.
 
-`tools/build_badge88_workflow.py` regenerates the repository template without
+The [archived legacy generator](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/tools/build_badge88_workflow.py) regenerated the template without
 modifying 8.7. The local user copy was separately forked from the saved 8.7 to
 retain its inputs, output selections, palette and generation settings.
 Restart ComfyUI to register the new Python node, then load **#8.8 - Badge Workflow**.

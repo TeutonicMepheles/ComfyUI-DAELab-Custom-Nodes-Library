@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / "user" / "default" / "workflows" / "#8.6 - Badge Workflow.json"
+WORKFLOW = ROOT / "tests" / "fixtures" / "workflows" / "#8.6 - Badge Workflow.json"
 EXPECTED_COUNTS = {"nodes": 66, "links": 129, "groups": 20}
 EXPECTED_OUTPUTS = ["100", "114", "102", "115", "116", "108", "117", "111", "113"]
 EXPECTED_GETS = {
@@ -374,9 +374,14 @@ def update_workflow(path: Path = WORKFLOW) -> bool:
 
 
 def main() -> None:
-    changed = update_workflow()
+    from argparse import ArgumentParser
+
+    parser = ArgumentParser()
+    parser.add_argument("workflow", type=Path)
+    path = parser.parse_args().workflow
+    changed = update_workflow(path)
     action = "Added daelabAppLayoutV1 to" if changed else "Already up to date:"
-    print(f"{action} {WORKFLOW}")
+    print(f"{action} {path}")
 
 
 if __name__ == "__main__":

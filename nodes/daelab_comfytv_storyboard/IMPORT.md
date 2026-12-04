@@ -2,7 +2,7 @@
 
 新增节点：`DAELAB - 剧本分镜导入`（`DAELAB.StoryboardImport`）。重启 ComfyUI 后可搜索添加。
 
-可直接加载空白工作流：[storyboard-import.json](workflows/storyboard-import.json)。
+可直接加载空白工作流：[storyboard-import.json](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/nodes/daelab_comfytv_storyboard/workflows/storyboard-import.json)。
 
 导入流程：
 

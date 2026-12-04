@@ -8,12 +8,12 @@ const path = require('node:path');
 const base = new URL(process.env.COMFY_URL || 'http://127.0.0.1:8000');
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Use a local ComfyUI instance.');
 const readWorkflow = (file, name) => JSON.parse(readFileSync(
-    file || path.join(__dirname, '..', 'user', 'default', 'workflows', name), 'utf8').replace(/^\uFEFF/, ''));
+    file || path.join(__dirname, '..', 'tests', 'fixtures', 'workflows', name), 'utf8').replace(/^\uFEFF/, ''));
 const workflow = readWorkflow(process.env.CNL_EXHIBITION_WORKFLOW, 'CNL-展厅设计-分割独立描述版.json');
 const badgeWorkflow = readWorkflow(process.env.CNL_BADGE_WORKFLOW, 'CNL-徽章设计-v8.8.json');
 const configuredV2Workflow = process.env.CNL_EXHIBITION_V2_WORKFLOW;
 const v2WorkflowPath = configuredV2Workflow || path.join(
-    __dirname, '..', 'user', 'default', 'workflows', 'CNL-展厅设计-AppMode-v2.json',
+    __dirname, '..', 'tests', 'fixtures', 'workflows', 'CNL-展厅设计-AppMode-v2.json',
 );
 // Provide deterministic image bytes without uploading anything or needing local assets.
 const imageNames = new Set([

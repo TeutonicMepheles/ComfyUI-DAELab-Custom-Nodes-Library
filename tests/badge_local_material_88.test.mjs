@@ -11,7 +11,7 @@ import {setLocalTargetSize87} from '../web/badge_refinement_87.mjs';
 
 function fixture(version = '8.8') {
     const name = version === '8.8' ? '%238.8-Legacy%20-%20Badge%20Local%20Materials.json' : `%23${version}%20-%20Badge%20Workflow.json`;
-    const graph = JSON.parse(readFileSync(new URL(`../user/default/workflows/${name}`, import.meta.url)));
+    const graph = JSON.parse(readFileSync(new URL(`./fixtures/workflows/${name}`, import.meta.url)));
     graph.getNodeById = id => graph.nodes.find(n => String(n.id) === String(id));
     graph.nodes.forEach(n => { n.mode = 0; });
     const h = readHierarchyState(graph.getNodeById(95));

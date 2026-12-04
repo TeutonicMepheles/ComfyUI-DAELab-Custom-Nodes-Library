@@ -67,7 +67,7 @@ const assert=require('node:assert/strict');
    await appPanel.waitFor({state:'visible'});
   }
   await page.screenshot({path:path.join(out,'03-app-mode.png')});
-  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'../nodes/daelab_comfytv_storyboard/workflows/storyboard-import.json'),'utf8'));
+  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'../tests/fixtures/workflows/storyboard-import.json'),'utf8'));
   await page.evaluate(async template=>{await qaApp.loadGraphData(template);window.qaNode=qaApp.graph._nodes.find(n=>n.type==='DAELAB.StoryboardImport');},template);
   assert.equal(await page.evaluate(()=>qaNode.__daelabStoryboardState.shots.length),0);
   assert.deepEqual(errors,[]);

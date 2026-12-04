@@ -51,7 +51,7 @@ class TargetOnly88Tests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         spec=importlib.util.spec_from_file_location('target_builder',root/'tools/build_badge88_target_workflow.py')
         builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
-        original=json.loads((root/'user/default/workflows/#8.7 - Badge Workflow.json').read_text(encoding='utf-8'))
+        original=json.loads((root/'tests/fixtures/workflows/#8.7 - Badge Workflow.json').read_text(encoding='utf-8'))
         before=json.dumps(original)
         result=builder.build(original)
         self.assertEqual(before,json.dumps(original))

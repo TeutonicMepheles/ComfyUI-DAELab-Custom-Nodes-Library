@@ -4,7 +4,7 @@ import pathlib
 import unittest
 
 
-WORKFLOW_PATH = pathlib.Path(__file__).parents[3] / "user" / "default" / "workflows" / "#8.5 - Badge Workflow.json"
+WORKFLOW_PATH = pathlib.Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "workflows" / "#8.5 - Badge Workflow.json"
 
 
 class Badge85WorkflowTests(unittest.TestCase):

@@ -1,13 +1,9 @@
 """Fork current 8.7 without changing its settings; only restrict local sampling."""
 import copy
-import hashlib
 import json
 from pathlib import Path
 import uuid
 
-ROOT = Path(__file__).resolve().parents[1]
-NAME = 'CNL-徽章设计-v8.8.json'
-LEGACY = '#8.8-Legacy - Badge Local Materials.json'
 
 
 def build(source):
@@ -38,16 +34,12 @@ def build(source):
 
 
 if __name__ == '__main__':
-    for root in (ROOT,ROOT.parents[1]):
-        folder=root/'user/default/workflows'
-        source=folder/'#8.7 - Badge Workflow.json'
-        original=source.read_bytes()
-        target=folder/NAME
-        if target.exists() and not json.loads(target.read_text(encoding='utf-8')).get('extra',{}).get('daelabBadgeTargetOnlyV1'):
-            backup=folder/LEGACY
-            if backup.exists() and backup.read_bytes()!=target.read_bytes():
-                raise FileExistsError(f'Legacy backup already exists with different contents: {backup}')
-            backup.write_bytes(target.read_bytes())
-        target.write_text(json.dumps(build(json.loads(original)),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-        assert source.read_bytes()==original
-        print(f'{target}\n8.7 unchanged: {hashlib.sha256(original).hexdigest()}')
+    from argparse import ArgumentParser
+
+    parser = ArgumentParser()
+    parser.add_argument('source', type=Path)
+    parser.add_argument('destination', type=Path)
+    args = parser.parse_args()
+    workflow = build(json.loads(args.source.read_text(encoding='utf-8')))
+    with args.destination.open('x', encoding='utf-8') as file:
+        file.write(json.dumps(workflow, ensure_ascii=False, indent=2) + '\n')

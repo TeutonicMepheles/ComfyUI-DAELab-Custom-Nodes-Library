@@ -29,7 +29,7 @@ test('UI substitution is single-pass and rejects missing keys or values', () => 
     assert.throws(() => badgeText(key), /Missing Badge UI variable/);
 });
 
-test('workflow default copy bindings preserve the distributed workflow', () => {
+test('workflow default copy bindings preserve the legacy workflow fixture', () => {
     const binding = read('../content/badge87/ui.workflow-bindings.json');
     const workflow = read('../' + binding.file);
     for (const entry of binding.bindings) {

@@ -6,6 +6,13 @@ DAELab 维护的 ComfyUI 自定义节点库。
 
 2026-10-22 起，本库生成节点与表格的新云端任务统一使用 **ComfyUI 账户积分**，LibTV 通道已停用。Seedance 2.0 / Fast / Mini / 2.5、MiniMax H3 和明确列出的 GPT Image 型号使用 Comfy 原生 API 节点；本地模型继续本机执行。旧 Lib Image 配置需要重新选型，旧 LibTV 分镜批量节点请改用表格生成列或将表格导入生成节点。详见 [通道、兼容性与验证](docs/comfy-credit-generation.md)。
 
+## 最终交付工作流
+
+- [展厅空间立体效果图生成系统](user/default/workflows/展厅空间立体效果图生成系统.json)
+- [徽章设计立体效果图生成系统](user/default/workflows/徽章设计立体效果图生成系统.json)
+
+旧版和演示工作流保存在 [收尾前归档标签](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/tree/archive/pre-closeout-workflows-20261204)。回归测试用的历史样本位于 `tests/fixtures/workflows/`。
+
 ## 分镜与视频工作流
 
 从文稿导入或空表开始，在同一表格中整理逐行任务、标记视频参考图片列、解析并编辑最终 Prompt，再使用表格生成列或连接生成节点。
@@ -13,7 +20,6 @@ DAELab 维护的 ComfyUI 自定义节点库。
 - [交付范围、启动方式与复验入口](nodes/daelab_comfytv_storyboard/DELIVERY.md)
 - [表格操作与参考列规则](nodes/daelab_comfytv_storyboard/TABLE.md)
 - [Prompt 方案](nodes/daelab_comfytv_storyboard/PROMPT_PARSE_PLAN.md) · [分阶段验收与 4 个真实视频结果](nodes/daelab_comfytv_storyboard/PROMPT_PARSE_ACCEPTANCE.md)
-- [分镜视频模板](examples/libtv/Storyboard%20Studio.json) · [通用空表模板](examples/table/Generic%20Table.json)
 - [提示词优化：自有 DeepSeek API 配置与费用说明](docs/prompt-optimization-deepseek.md)（单格／整列建议，手动应用）
 - [唯一提示词来源与同行文本引用](docs/table-prompt-source.md) · [整列文本优化与模型设置](docs/table-column-optimization.md)
 - [生成输入与本地 H3 验证](docs/generation-input-validation-20261023.md) · [双仓库整合范围和待验收项](docs/integration-20261023.md)
@@ -57,113 +63,13 @@ DAELab 维护的 ComfyUI 自定义节点库。
 
 ## 目录结构
 
-```text
-ComfyUI-DAELab-Custom-Nodes-Library/
-  __init__.py
-  nodes/
-    boolean_list/
-      node.py
-      README.md
-      assets/
-    boolean_list_hierarchy/
-      node.py
-      README.md
-    boolean_list_hierarchy_get/
-      node.py
-      README.md
-    boolean_group_bypass_controller/
-      node.py
-      README.md
-    seedream_exhibition_prompt_builder/
-      node.py
-      README.md
-    gpt_image2_config/
-      node.py
-      README.md
-    daelab_comfytv_storyboard/
-      node.py
-      document_import.py
-      runtime.py
-      workflows/
-      README.md
-    gpt_image2_material_prompt/
-      node.py
-      README.md
-    badge_relief_prompt/
-      node.py
-      README.md
-    multi_color_mask/
-      node.py
-      README.md
-    badge_height_layer/
-      node.py
-      README.md
-    rmbg_config/
-      node.py
-      README.md
-    app_mode_load_image/
-      node.py
-      README.md
-    bbox_prompt_reroute/
-      node.py
-      README.md
-      assets/
-    polygon_mask/
-      node.py
-      README.md
-    sam3_complex_collector/
-      node.py
-      README.md
-    _shared_sam3.py
-  templates/
-    new_node/
-  web/
-    app_mode_bypass.js
-    app_mode_bypass_model.mjs
-    boolean_list.js
-    boolean_list_hierarchy.js
-    boolean_list_hierarchy_model.mjs
-    boolean_list_hierarchy_get.js
-    boolean_list_hierarchy_get_model.mjs
-    boolean_group_bypass_controller.js
-    boolean_group_bypass_controller_model.mjs
-    gpt_image2_config.js
-    gpt_image2_config_panel.mjs
-    daelab_comfytv_storyboard.js
-    daelab_storyboard_model.mjs
-    material_prompt.js
-    material_prompt_model.mjs
-    materials.json
-    material_thumbs/
-    thumbnail_selector.mjs
-    badge_relief_prompt.js
-    badge_relief_prompt_panel.mjs
-    multi_color_mask.js
-    multi_color_mask_model.mjs
-    multi_color_mask_v1.js
-    multi_color_mask_v1_model.mjs
-    badge_height_layer.js
-    badge_height_layer_model.mjs
-    badge_height_layer_v1.js
-    badge_height_layer_v1_model.mjs
-    compact_color_group_controls.mjs
-    color_picker_widget.mjs
-    prompt_preset.js
-    bbox_loader.js
-    polygon_mask.js
-    polygon_mask_app_mode_load_image_compat.js
-    polygon_mask_connection.mjs
-    polygon_mask_image_state.mjs
-    polygon_mask_panel.mjs
-    polygon_mask_state.mjs
-    rmbg_config.js
-    rmbg_config_panel.mjs
-    sam3_complex_collector.js
-    prompt_preset_model.mjs
-    styles.json
-    thumbs/
-  tests/
-```
+| 目录 | 用途 |
+| --- | --- |
+| `user/default/workflows/` | 展厅和徽章最终交付工作流 |
+| `nodes/`、`web/` | Python 节点与 ComfyUI 前端扩展 |
+| `model_access/`、`content/` | 模型能力与业务内容 |
+| `tests/`、`tools/` | 回归测试、验收和维护工具 |
+| `docs/`、`templates/` | 项目文档与新节点开发模板 |
 
 ## 提示词节点
 

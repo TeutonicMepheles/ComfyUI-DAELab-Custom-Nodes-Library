@@ -8,7 +8,7 @@ import {setLocalTargetSize87} from '../web/badge_refinement_87.mjs';
 import {setExistingTarget87} from '../web/badge_result_target_87.mjs';
 
 function fixture() {
- const g=JSON.parse(readFileSync(new URL('../user/default/workflows/%238.7%20-%20Badge%20Workflow.json',import.meta.url)));
+ const g=JSON.parse(readFileSync(new URL('./fixtures/workflows/%238.7%20-%20Badge%20Workflow.json',import.meta.url)));
  g.getNodeById=id=>g.nodes.find(n=>String(n.id)===String(id));g.nodes.forEach(n=>n.mode=0);
  const h=readHierarchyState(g.getNodeById(95));g.getNodeById(95).daelabBooleanHierarchyV1={getState:()=>h,setItemValue:(id,v)=>{h.find(i=>i.id===id).value=v}};
  const set=(id,value)=>h.find(i=>i.id===id).value=value;

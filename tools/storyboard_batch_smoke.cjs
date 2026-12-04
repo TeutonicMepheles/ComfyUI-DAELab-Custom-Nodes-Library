@@ -10,7 +10,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
   page.on('pageerror',e=>errors.push(e.stack));
   page.on('dialog',d=>d.accept());
   await page.goto('http://127.0.0.1:8199');await page.waitForFunction(()=>!!window.app?.graph);await page.waitForTimeout(1800);await page.keyboard.press('Escape');
-  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'../nodes/daelab_comfytv_storyboard/workflows/storyboard-import.json'),'utf8'));
+  const template=JSON.parse(fs.readFileSync(path.join(__dirname,'../tests/fixtures/workflows/storyboard-import.json'),'utf8'));
   async function load(data){await page.evaluate(async data=>{const {app}=await import('/scripts/app.js');window.qaApp=app;await app.loadGraphData(data);window.qaNode=app.graph._nodes.find(n=>n.type==='DAELAB.StoryboardImport');window.qaBatch=app.graph._nodes.find(n=>n.type==='DAELAB.LibTV.StoryboardBatch');app.canvas.ds.scale=0.85;app.canvas.ds.offset=[0,0];},data);await page.waitForTimeout(350);}
   await load(template);
   const {DAELAB_NODE_TYPES}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../web/app_mode_bypass_model.mjs')));

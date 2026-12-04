@@ -3,15 +3,9 @@ import pathlib
 import unittest
 
 
-ROOT = pathlib.Path(__file__).parents[3]
-WORKFLOW_PATH = ROOT / "user" / "default" / "workflows" / "#8.6 - Badge Workflow.json"
-APP_MODE_MODEL_PATH = (
-    ROOT
-    / "custom_nodes"
-    / "ComfyUI-DAELab-Custom-Nodes-Library"
-    / "web"
-    / "app_mode_bypass_model.mjs"
-)
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WORKFLOW_PATH = ROOT / "tests" / "fixtures" / "workflows" / "#8.6 - Badge Workflow.json"
+APP_MODE_MODEL_PATH = ROOT / "web" / "app_mode_bypass_model.mjs"
 
 
 class Badge86WorkflowTests(unittest.TestCase):

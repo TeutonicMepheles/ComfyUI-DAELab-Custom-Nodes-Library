@@ -10,7 +10,7 @@ function requestForStage(g,stage) {
     return compileRequest(g,stage);
 }
 function fixture() {
-    const g = JSON.parse(readFileSync(new URL('../user/default/workflows/%238.7%20-%20Badge%20Workflow.json',import.meta.url)));
+    const g = JSON.parse(readFileSync(new URL('./fixtures/workflows/%238.7%20-%20Badge%20Workflow.json',import.meta.url)));
     g.getNodeById = id => g.nodes.find(n => String(n.id) === String(id));
     for (const n of g.nodes) n.mode=0;
     const items=readHierarchyState(g.getNodeById(95));
@@ -107,7 +107,7 @@ test('explicit structured mode requires image and retains supplementary prompt',
 });
 test('8.7 preserves prototype input contracts and has a separate identity',()=>{
     const {g}=fixture();
-    const p=JSON.parse(readFileSync(new URL('../user/default/workflows/%238.6-UI%20-%20Badge%20App%20Mode%20Prototype.json',import.meta.url)));
+    const p=JSON.parse(readFileSync(new URL('./fixtures/workflows/%238.6-UI%20-%20Badge%20App%20Mode%20Prototype.json',import.meta.url)));
     assert.notEqual(g.id,p.id); assert.equal(isBadge87(p),false);
     assert.deepEqual(g.extra.linearData.inputs.map(([k])=>k.split(':').slice(1)),p.extra.linearData.inputs.map(([k])=>k.split(':').slice(1)));
     for(const n of p.nodes) assert.equal(g.getNodeById(n.id).type,n.type);

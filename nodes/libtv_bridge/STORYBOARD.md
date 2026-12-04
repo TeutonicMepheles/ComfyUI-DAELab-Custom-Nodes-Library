@@ -29,7 +29,7 @@
 
 ## 3. 生成视频
 
-重启 ComfyUI 后，导入 [Storyboard Studio.json](../../examples/libtv/Storyboard%20Studio.json)。也可在“剧本分镜导入”点击“生成选中项”，自动连接批量节点并打开生成设置；缺少画面描述或素材组的行会先标出，补齐后继续。设置窗口里的“返回表格”可直接回到编辑。
+重启 ComfyUI 后，导入 [Storyboard Studio.json](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/examples/libtv/Storyboard%20Studio.json)。也可在“剧本分镜导入”点击“生成选中项”，自动连接批量节点并打开生成设置；缺少画面描述或素材组的行会先标出，补齐后继续。设置窗口里的“返回表格”可直接回到编辑。
 
 1. 在视频面板登录 LibTV，检查连接，选择结果存放的画布。
 2. 选择模型、输入模式、时长和分辨率。默认沿用面板设置；在分镜表“设置 → 添加逐行生成设置”后，每行可覆盖生成秒数和方式。剧本时长列仍保留原文。

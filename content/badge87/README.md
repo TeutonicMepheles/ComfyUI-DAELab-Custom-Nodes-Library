@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 控件文案、placeholder、提示、错误与工作流显示默认值 | `ui.zh-CN.json` | 单一文案源，按稳定 key 引用 |
 | 文案来源清单 | `ui.sources.json` | 迁移时的源码位置与原文；行号不是后续定位接口 |
-| 工作流文案绑定 | `ui.workflow-bindings.json` | 对应仓库分发模板的 JSON 路径 |
+| 工作流文案绑定 | `ui.workflow-bindings.json` | 对应固定回归样本的 JSON 路径 |
 | 生成任务 | `prompts/tasks/*.md` | 构建、局部修改、最终配色、Color ID Map |
 | 图片角色 | `prompts/references/*.md` | 原稿、高度图、配色图的职责与编号 |
 | 保持约束 | `prompts/constraints/*.md` | 颜色、设计、遮罩、材质与光照约束 |

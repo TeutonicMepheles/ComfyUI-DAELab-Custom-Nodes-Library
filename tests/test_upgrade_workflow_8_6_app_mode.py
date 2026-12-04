@@ -5,8 +5,8 @@ import tempfile
 import unittest
 
 
-ROOT = pathlib.Path(__file__).parents[3]
-WORKFLOW_PATH = ROOT / "user" / "default" / "workflows" / "#8.6 - Badge Workflow.json"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WORKFLOW_PATH = ROOT / "tests" / "fixtures" / "workflows" / "#8.6 - Badge Workflow.json"
 UPGRADE_PATH = ROOT / "tools" / "upgrade_workflow_8_6_app_mode.py"
 
 

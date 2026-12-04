@@ -20,7 +20,7 @@
 ## 开始使用
 
 1. 使用运行 ComfyUI 的 Python 安装仓库根目录 `requirements.txt`，重启 ComfyUI 并刷新前端。
-2. 打开 [分镜模板](../../examples/libtv/Storyboard%20Studio.json)，或从 [通用空表](../../examples/table/Generic%20Table.json) 开始。分镜表提供默认字段映射，通用表先在“设置 → 字段映射”绑定正文。
+2. 打开 [分镜模板](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/examples/libtv/Storyboard%20Studio.json)，或从 [通用空表](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/examples/table/Generic%20Table.json) 开始。分镜表提供默认字段映射，通用表先在“设置 → 字段映射”绑定正文。
 3. 导入文稿并确认写入，或手工填表。点击图片列头图钉标记视频参考：绿色参与，灰色不参与。新建列与素材组默认关闭，旧工作流已有参考映射/素材组迁移为可见标记。
 4. 配置生成方式后勾选行并解析，检查最终 Prompt 与引用；首尾帧顺序为最终素材列表前两张。源图/引用变更后先复核或重新解析。
 5. 通过“生成选中项”连接 LibTV 批量节点并配置账号、画布和模型。相同批次编号用于恢复既有任务；修改内容再生成需新批次。模型能力与费用以提交时账户情况为准。

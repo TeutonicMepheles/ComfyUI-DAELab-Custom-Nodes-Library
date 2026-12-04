@@ -4,7 +4,7 @@
 
 ## 怎么用
 
-- **从空表开始**：添加 `DAELAB - 多维表格`，新增字段和记录，或打开 [空表模板](../../examples/table/Generic%20Table.json)。
+- **从空表开始**：添加 `DAELAB - 多维表格`，新增字段和记录，或打开 [空表模板](https://github.com/TeutonicMepheles/ComfyUI-DAELab-Custom-Nodes-Library/blob/archive/pre-closeout-workflows-20261204/examples/table/Generic%20Table.json)。
 - **从分镜开始**：添加 `DAELAB - 剧本分镜导入`，导入 Word，预览确认后追加或替换记录。
 - **调整字段**：拖动两列之间的分隔线，一侧变宽、另一侧变窄；悬停显示交换图标，点击交换左右整列。表头的 `⋯` 仍可输入精确列宽、改名称和类型，或删除字段；拖动表头可跨多列排序。“显示字段”控制隐藏与显示。
 - **编辑记录**：左侧勾选、拖动整行；单元格角落的拖动柄用于移动内容，目标已有内容时选择交换或替换。素材格可以容纳多张图片，单张拖动会移动到目标格。

@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { app } from "/scripts/app.js";
 import {
@@ -11,7 +12,7 @@ import {
     compactInputStyle,
     createCompactColorControl,
     createCompactThresholdControl,
-} from "./compact_color_group_controls.mjs?v=20260916-content-1";
+} from "./compact_color_group_controls.mjs?v=centered-thumb";
 import {
     BADGE_MATERIAL_REGION_V1_PANEL_WIDGET_NAME,
     DEFAULT_COLOR_POLICY,
@@ -720,25 +721,15 @@ function createColorPolicyControl(node, group) {
 }
 
 function createMaterialStrengthControl(node, group) {
-    const label = document.createElement("span");
-    label.textContent = badgeText("material_region_v1.text_025");
-    label.style.cssText = "font:11px sans-serif;color:#aeb4bc;white-space:nowrap";
-
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.min = String(Math.round(MIN_MATERIAL_STRENGTH * 100));
-    slider.max = String(Math.round(MAX_MATERIAL_STRENGTH * 100));
-    slider.step = "5";
-    slider.value = String(Math.round((group.material_strength ?? DEFAULT_MATERIAL_STRENGTH) * 100));
+    const { element, input: slider } = createValueSlider({
+        label: badgeText("material_region_v1.text_025"),
+        min: Math.round(MIN_MATERIAL_STRENGTH * 100), max: Math.round(MAX_MATERIAL_STRENGTH * 100),
+        step: 5, value: Math.round((group.material_strength ?? DEFAULT_MATERIAL_STRENGTH) * 100),
+        format: value => value + '%',
+    });
     slider.setAttribute("aria-label", badgeText("material_region_v1.text_026"));
     slider.title = badgeText("material_region_v1.text_027");
-    slider.style.cssText = "width:100%;min-width:0;accent-color:#62a7d7;cursor:pointer";
 
-    const value = document.createElement("span");
-    value.style.cssText = "font:10px monospace;color:#c5c9cf;text-align:right;white-space:nowrap";
-    const updateValue = () => {
-        value.textContent = `${Math.round(Number(slider.value))}%`;
-    };
     const stage = ({ flush = false } = {}) => {
         const config = updateMaterialRegion(getConfig(node), group.id, {
             material_strength: Number(slider.value) / 100,
@@ -749,14 +740,10 @@ function createMaterialStrengthControl(node, group) {
             updateSyncStatus(node);
         }
     };
-    slider.addEventListener("input", () => {
-        updateValue();
-        stage();
-    });
+    slider.addEventListener("input", () => stage());
     slider.addEventListener("change", () => stage({ flush: true }));
     slider.addEventListener("blur", () => stage({ flush: true }));
-    updateValue();
-    return { label, slider, value };
+    return element;
 }
 
 function createGroupCard(node, group, index) {
@@ -770,7 +757,7 @@ function createGroupCard(node, group, index) {
         "min-height:90px",
         "max-height:90px",
         "display:grid",
-        "grid-template-rows:26px 26px 22px",
+        "grid-template-rows:36px 26px 36px",
         "gap:3px",
         "box-sizing:border-box",
         "padding:3px 6px",
@@ -782,7 +769,7 @@ function createGroupCard(node, group, index) {
     ].join(";");
 
     const firstRow = document.createElement("div");
-    firstRow.style.cssText = "min-width:0;display:grid;grid-template-columns:52px minmax(110px,1fr) 96px;align-items:center;gap:6px";
+    firstRow.style.cssText = "min-width:0;display:grid;grid-template-columns:52px minmax(76px,122px) minmax(0,1fr);align-items:center;gap:6px";
     const groupLabel = document.createElement("span");
     groupLabel.textContent = badgeText("material_region_v1.text_028", {p0: (index + 1)});
     groupLabel.title = badgeText("material_region_v1.text_029");
@@ -798,11 +785,7 @@ function createGroupCard(node, group, index) {
         materialControl.trigger,
         createColorPolicyControl(node, group),
     );
-    const thirdRow = document.createElement("div");
-    thirdRow.style.cssText = "min-width:0;display:grid;grid-template-columns:52px minmax(0,1fr) 42px;align-items:center;gap:6px";
-    const strengthControl = createMaterialStrengthControl(node, group);
-    thirdRow.append(strengthControl.label, strengthControl.slider, strengthControl.value);
-    card.append(firstRow, secondRow, thirdRow);
+    card.append(firstRow, secondRow, createMaterialStrengthControl(node, group));
     bindCompactGroupSelection(card, () => setSelectedGroup(node, group.id));
     return card;
 }

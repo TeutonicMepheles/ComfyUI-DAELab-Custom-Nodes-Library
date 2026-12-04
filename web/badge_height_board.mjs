@@ -1,5 +1,5 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { badgeText } from './badge_ui_text.mjs?v=20260918-height-tips-1';
-import { bindCompactNumberDrag } from './compact_color_group_controls.mjs?v=20260916-content-1';
 import { refinedBadge87 } from './badge_refinement_87.mjs?v=20260916-ui-2';
 import { migrateHeightBoard, heightBoardPreview, heightAlpha, moveHeightColors, insertHeightTier, deleteHeightTier, fixedHeightBoard87, MAX_HEIGHT_SOLID_TIERS_87, appendLowestHeightTier87 } from './badge_height_board_model.mjs?v=20260916-ui-2';
 
@@ -19,6 +19,11 @@ export function createHeightBoard(graph, live, onPreview, onEdit) {
     const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
     const btn = (text, parent, action) => { const b = el('button', text, parent); b.type = 'button'; b.onclick = action; return b; };
     const title = tier => refined ? (tier === 0 ? badgeText("height_board.text_001") : String(tier)) : tier === 0 ? badgeText("height_board.text_002") : tier === board.count ? badgeText("height_board.text_003") : tier === 1 ? badgeText("height_board.text_004") : badgeText("height_board.text_005", {p0: (tier)});
+    function restoreSliderFocus(input, row, update) {
+        const focused = document.activeElement === input;
+        update();
+        if (focused) element.querySelector(row + ' input[type=range]')?.focus({ preventScroll: true });
+    }
     function commit(next, revealTier = null) {
         if (!live()) return;
         const scroller = element.closest('[data-badge-build]');
@@ -91,16 +96,30 @@ export function createHeightBoard(graph, live, onPreview, onEdit) {
             const heading = el('div', '', row); heading.className = 'badge-height-tier-title';
             const swatch = el('span', '', heading); const gray = heightAlpha(board,tier); swatch.style.background = `rgb(${gray} ${gray} ${gray})`;
             el('strong', title(tier), heading);
-            const alphaLabel = el('label', refined ? badgeText("height_board.text_023") : 'Alpha ', heading); alphaLabel.className = 'badge-height-alpha';
-            const track = el('span','',alphaLabel); track.className = 'badge-height-alpha-track';
-            const alpha = el('input', '', track); alpha.type = 'range'; alpha.min = tier === 0 ? 0 : 1; alpha.max = 10; alpha.step = 1; alpha.value = tier === 0 ? 0 : Math.max(1,Math.round(gray*10/255));
-            const ticks = el('span','',track); ticks.className = 'badge-height-alpha-ticks'; ticks.setAttribute('aria-hidden','true');
-            for(let i=0;i<10;i++) el('i','',ticks);
-            alpha.setAttribute('aria-label', `${title(tier)} ${refined ? badgeText("height_board.text_024") : 'Alpha'}`); alpha.disabled = tier === 0 || (refined && tier === board.count);
-            const alphaValue = el('output', '', alphaLabel); alphaValue.className = 'badge-height-alpha-value';
-            const describe = () => { const text = `${Number(alpha.value)*10}%`; alphaValue.textContent = text; alpha.setAttribute('aria-valuetext',text); alpha.title = tier === 0 ? badgeText("height_board.text_025") : refined && tier === board.count ? badgeText("height_board.text_026") : `${refined ? badgeText("height_board.text_027") : 'Alpha'} ${text}`; };
-            describe(); alpha.oninput = () => { describe(); const value=Math.round(Number(alpha.value)*255/10); swatch.style.background=`rgb(${value} ${value} ${value})`; };
-            alpha.onchange = () => commit({...board, alphas:{...board.alphas,[tier]:Math.round(Number(alpha.value)*255/10)}});
+            const alphaName = refined ? badgeText("height_board.text_024") : 'Alpha';
+            const { element: alphaSlider, input: alpha } = createValueSlider({
+                label: alphaName, min: tier === 0 ? 0 : 1, max: 10,
+                value: tier === 0 ? 0 : Math.max(1, Math.round(gray * 10 / 255)),
+                format: value => value * 10 + '%',
+            });
+            alphaSlider.classList.add('badge-height-alpha');
+            heading.append(alphaSlider);
+            alpha.setAttribute('aria-label', `${title(tier)} ${alphaName}`);
+            alpha.disabled = tier === 0 || (refined && tier === board.count);
+            const describe = () => {
+                const text = Number(alpha.value) * 10 + '%';
+                alpha.setAttribute('aria-valuetext', text);
+                alpha.title = tier === 0 ? badgeText("height_board.text_025")
+                    : refined && tier === board.count ? badgeText("height_board.text_026") : `${alphaName} ${text}`;
+            };
+            describe();
+            alpha.oninput = () => {
+                describe();
+                const value = Math.round(Number(alpha.value) * 255 / 10);
+                swatch.style.background = `rgb(${value} ${value} ${value})`;
+            };
+            alpha.onchange = () => restoreSliderFocus(alpha, `[data-tier="${tier}"] .badge-height-alpha`, () =>
+                commit({...board, alphas:{...board.alphas,[tier]:Math.round(Number(alpha.value)*255/10)}}));
             if(tier>0){
                 const actions=el('div','',heading);actions.className='badge-height-tier-actions';
                 const icon=(button,name)=>{const image=document.createElement('img');image.src=new URL(`./vendor/remixicon/${name}.svg`,import.meta.url).href;image.alt='';button.prepend(image);};
@@ -113,7 +132,7 @@ export function createHeightBoard(graph, live, onPreview, onEdit) {
             const tierGroups=board.groups.filter(g=>g.tier===tier);
             if(tier>0){const all=btn(refined ? '⠿' : badgeText("height_board.text_033"),controls,()=>{});all.className='badge-height-circle';all.setAttribute('aria-label',badgeText("height_board.text_034"));all.title=badgeText("height_board.text_035", {p0: (refined ? badgeText("height_board.text_036") : 'Alpha')});all.disabled=!tierGroups.length;bindDrag(all,tier,tierGroups,true);}
             for (const group of board.groups.filter(g => g.tier === tier)) {
-                const card = el('div', '', colorList); card.className = 'badge-height-color';
+                const card = el('div', '', colorList); card.className = 'badge-height-color'; card.dataset.heightColorId = group.id;
                 const handle = el('span', badgeText("height_board.text_037"), card); handle.title = badgeText("height_board.text_038"); handle.style.cursor = 'grab'; handle.style.touchAction = 'none';
                 bindDrag(handle,tier,[group],false);
                 const color = el('input', '', card); color.type = 'color'; color.value = group.color; color.setAttribute('aria-label', badgeText("height_board.text_039"));
@@ -124,15 +143,15 @@ export function createHeightBoard(graph, live, onPreview, onEdit) {
                     hex.setCustomValidity(''); change(group.id, { color: value });
                 }
                 color.onchange = () => setColor(color.value); hex.onchange = () => setColor(hex.value); hex.oninput = () => hex.setCustomValidity('');
-                const tolerance = el('label', badgeText("height_board.text_042"), card); const threshold = el('input', '', tolerance); threshold.type = 'number'; threshold.min = 0; threshold.max = 441; threshold.value = group.threshold;
-                threshold.step = '1';
-                threshold.style.cursor = 'ew-resize';
-                threshold.style.userSelect = 'text';
+                const { element: tolerance, input: threshold } = createValueSlider({
+                    label: badgeText("height_board.text_042"), min: 0, max: 441, value: group.threshold,
+                });
+                tolerance.classList.add('badge-height-threshold');
+                card.append(tolerance);
                 threshold.setAttribute('aria-label', '颜色匹配阈值');
-                threshold.title = '按住数值左右拖动调整，或点击后输入数值';
-                const commitThreshold = value => change(group.id, { threshold: Math.max(0, Math.min(441, Number(value) || 0)) });
-                threshold.onchange = () => commitThreshold(threshold.value);
-                bindCompactNumberDrag(threshold, { onCommit: commitThreshold });
+                threshold.onchange = () => restoreSliderFocus(threshold,
+                    `[data-height-color-id="${CSS.escape(group.id)}"] .badge-height-threshold`,
+                    () => change(group.id, { threshold: threshold.valueAsNumber }));
                 btn(badgeText("height_board.text_043"), card, () => commit({ ...board, groups: board.groups.filter(g => g.id !== group.id) })).setAttribute('aria-label', badgeText("height_board.text_044", {p0: (group.color)}));
             }
             const add = btn(badgeText("height_board.text_045"), controls, () => {

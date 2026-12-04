@@ -4,7 +4,6 @@ import test from "node:test";
 import {
     COMPACT_COLOR_CONTEXT_ATTRIBUTE,
     COMPACT_COLOR_CONTEXT_EVENT,
-    COMPACT_THRESHOLD_DRAG_MIN_DISTANCE,
     compactThresholdValueFromDrag,
     createCompactColorControl,
     createCompactThresholdControl,
@@ -15,12 +14,15 @@ function createFakeElement(tagName) {
     const listeners = new Map();
     return {
         tagName,
-        style: {},
+        style: { setProperty(name, value) { this[name] = value; } },
+        get valueAsNumber() { return Number(this.value); },
+        getAttribute(name) { return this.attributes.get(name) ?? null; },
+        closest() { return null; },
         dataset: {},
         children: [],
         attributes: new Map(),
         addEventListener(type, callback) {
-            listeners.set(type, callback);
+            listeners.set(type, [...(listeners.get(type) ?? []), callback]);
         },
         append(...children) {
             this.children.push(...children);
@@ -33,7 +35,7 @@ function createFakeElement(tagName) {
         },
         setPointerCapture() {},
         dispatch(type, event = {}) {
-            listeners.get(type)?.({ type, ...event });
+            for (const listener of listeners.get(type) ?? []) listener({ type, ...event });
         },
     };
 }
@@ -134,77 +136,28 @@ test("strict color draft updates immediately and invalid hex survives blur as a 
     }
 });
 
-test("threshold input previews while dragging and commits once on release", () => {
+test("threshold slider previews native input and commits the normalized value once", () => {
     const previousDocument = globalThis.document;
-    globalThis.document = { createElement: createFakeElement };
-
+    globalThis.document = { createElement: createFakeElement, getElementById: () => null, head: { append() {} } };
     try {
         const commits = [];
         const control = createCompactThresholdControl({
             threshold: 30,
             onCommit(value) {
                 commits.push(Number(value));
-                return Number(value);
+                return 45;
             },
         });
-        const input = control.children[1];
-        let prevented = 0;
-        const event = {
-            button: 0,
-            pointerId: 7,
-            preventDefault() {
-                prevented += 1;
-            },
-        };
-
-        input.dispatch("pointerdown", { ...event, clientX: 100 });
-        input.dispatch("pointermove", {
-            ...event,
-            clientX: 100 + COMPACT_THRESHOLD_DRAG_MIN_DISTANCE - 1,
-        });
-        assert.equal(input.value, "30");
+        const [, readout, input] = control.children;
+        assert.equal(input.type, "range");
+        input.value = "48";
+        input.dispatch("input");
+        assert.equal(readout.textContent, "48");
         assert.deepEqual(commits, []);
-
-        input.dispatch("pointermove", { ...event, clientX: 118 });
-        assert.equal(input.value, "48");
-        assert.deepEqual(commits, []);
-        assert.equal(input.dataset.dragging, "true");
-
-        input.dispatch("pointerup", { ...event, clientX: 118 });
-        assert.equal(input.value, "48");
-        assert.deepEqual(commits, [48]);
-        assert.equal(input.dataset.dragging, undefined);
-        assert.ok(prevented >= 2);
-        assert.match(input.title, /左右拖动调整/);
-        assert.match(input.style.cssText, /cursor:ew-resize/);
-    } finally {
-        globalThis.document = previousDocument;
-    }
-});
-
-test("a click-sized pointer movement leaves direct input behavior unchanged", () => {
-    const previousDocument = globalThis.document;
-    globalThis.document = { createElement: createFakeElement };
-
-    try {
-        const commits = [];
-        const control = createCompactThresholdControl({
-            threshold: 30,
-            onCommit(value) {
-                commits.push(Number(value));
-                return Number(value);
-            },
-        });
-        const input = control.children[1];
-        input.dispatch("pointerdown", { button: 0, pointerId: 2, clientX: 50 });
-        input.dispatch("pointermove", { pointerId: 2, clientX: 51 });
-        input.dispatch("pointerup", { pointerId: 2, clientX: 51 });
-        assert.equal(input.value, "30");
-        assert.deepEqual(commits, []);
-
-        input.value = "61";
         input.dispatch("change");
-        assert.deepEqual(commits, [61]);
+        assert.deepEqual(commits, [48]);
+        assert.equal(input.value, "45");
+        assert.equal(readout.textContent, "45");
     } finally {
         globalThis.document = previousDocument;
     }

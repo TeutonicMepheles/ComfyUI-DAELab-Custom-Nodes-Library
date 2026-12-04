@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import {LOCAL_VIDEO_MODEL,isComfyGenerationModel,isLocalGenerationModel} from './table_generation_model.mjs?v=20261023-h3-size-r3';
 import {createTableButton} from './table_controls.mjs?v=20261023-h3-size-r3';
 import {generationModelIconURL,generationModelLabel} from './generation_model_icons.mjs?v=20261022-channel-label';
@@ -86,18 +87,7 @@ export const promptSettingsStyle=`
 .dae-ui .generation-duration{min-width:0;margin:4px 0}
 .dae-ui .generation-duration-caption{display:block;margin-bottom:10px;font-size:12px;color:var(--dae-text-muted,#b5b5b5);opacity:.65}
 .dae-ui.generation-settings-popover .generation-duration-caption{display:none}
-.dae-ui .generation-duration-row{display:grid;grid-template-columns:minmax(0,1fr) 80px;gap:20px;align-items:start}
-.dae-ui .generation-duration-track{--duration-thumb-width:4px;min-width:0;padding-top:2px}
-.dae-ui input.generation-duration-slider{appearance:none!important;-webkit-appearance:none!important;display:block;width:100%;height:24px!important;min-height:24px!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important;cursor:pointer}
-.dae-ui input.generation-duration-slider::-webkit-slider-runnable-track{height:12px;border:0;border-radius:4px;background:linear-gradient(to right,#626262 var(--duration-fill),#383838 var(--duration-fill))}
-.dae-ui input.generation-duration-slider::-webkit-slider-thumb{-webkit-appearance:none;width:var(--duration-thumb-width);height:18px;margin-top:-3px;border:0;border-radius:2px;background:#f5f5f5;box-shadow:none}
-.dae-ui input.generation-duration-slider::-moz-range-track{height:12px;border:0;border-radius:4px;background:linear-gradient(to right,#626262 var(--duration-fill),#383838 var(--duration-fill))}
-.dae-ui input.generation-duration-slider::-moz-range-thumb{width:var(--duration-thumb-width);height:18px;border:0;border-radius:2px;background:#f5f5f5;box-shadow:none}
-.dae-ui .generation-duration-ticks{pointer-events:none;position:relative;height:14px;margin:0 calc(var(--duration-thumb-width)/2);font:400 10px/1.4 var(--dae-font-family,sans-serif);color:var(--dae-text-muted,#aaa);opacity:.55}
-.dae-ui .generation-duration-ticks span{position:absolute;top:0;transform:translateX(-50%)}
-.dae-ui .generation-duration-ticks span:first-child{transform:none}
-.dae-ui .generation-duration-ticks span:last-child{transform:translateX(-100%)}
-.dae-ui .generation-duration-ticks span:not(:first-child):not(:last-child)::before{content:'';position:absolute;left:50%;transform:translateX(-50%);top:-12px;height:4px;width:1px;background:currentColor;pointer-events:none}
+.dae-ui .generation-duration-row{display:grid;grid-template-columns:minmax(0,1fr) 80px;gap:8px;align-items:center}
 .dae-ui .generation-duration-value{position:relative}
 .dae-ui .generation-duration-value input{box-sizing:border-box;width:100%;min-height:36px;height:36px;padding:6px 26px 6px 10px!important;border:0!important;border-radius:6px;background:var(--dae-surface-high,#383838)!important;color:var(--dae-text,#eee);font:400 13px var(--dae-font-family,sans-serif);font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 .dae-ui .generation-duration-value input::-webkit-inner-spin-button,.dae-ui .generation-duration-value input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
@@ -266,17 +256,18 @@ export function generationSettingWarning(config,schema){
 }
 export function createGenerationSetting(spec,config,onChange,unrestricted=false){
  if(spec.name==='duration'){
-  const wrapper=document.createElement('div'),caption=document.createElement('span'),row=document.createElement('div'),track=document.createElement('div'),ticks=document.createElement('div'),input=document.createElement('input'),valueBox=document.createElement('div'),number=document.createElement('input'),unit=document.createElement('span');
+  const wrapper=document.createElement('div'),caption=document.createElement('span'),row=document.createElement('div'),valueBox=document.createElement('div'),number=document.createElement('input'),unit=document.createElement('span');
   const values=(spec.enum||[]).map(item=>Number(typeof item==='object'?item.value:item)).filter(Number.isFinite);
   const maximum=config.model===LOCAL_VIDEO_MODEL?15:30;
   const minimum=isComfyGenerationModel(config.model)?4:0,step=isComfyGenerationModel(config.model)?1:.5;
   let seconds=Number(config.settings.duration??spec.default??values[0]??.5);
-  wrapper.className='generation-duration';wrapper.setAttribute('role','group');wrapper.setAttribute('aria-label','视频时长');caption.className='generation-duration-caption';caption.textContent='选择视频时长';row.className='generation-duration-row';track.className='generation-duration-track';ticks.className='generation-duration-ticks';ticks.setAttribute('aria-hidden','true');
-  input.type='range';input.className='generation-duration-slider';input.dataset.setting='duration';input.min=String(minimum);input.step=String(step);input.setAttribute('aria-label',`时长（秒），每格 ${step} 秒`);
+  wrapper.className='generation-duration';wrapper.setAttribute('role','group');wrapper.setAttribute('aria-label','视频时长');
+  caption.className='generation-duration-caption';caption.textContent='选择视频时长';row.className='generation-duration-row';
+  const { element: slider, input, refresh } = createValueSlider({ label:'时长', min:minimum, max:maximum, step, value:seconds, format:()=>seconds+' s' });
+  input.className='generation-duration-slider';input.dataset.setting='duration';input.setAttribute('aria-label',`时长（秒），每格 ${step} 秒`);
   valueBox.className='generation-duration-value';number.type='number';number.min=String(minimum);number.max=String(maximum);number.step=String(step);number.setAttribute('aria-label','时长（秒）');unit.textContent='s';unit.setAttribute('aria-hidden','true');valueBox.append(number,unit);
-  for(let index=0;index<4;index++){const mark=document.createElement('span');mark.style.left=index/3*100+'%';mark.textContent=String(Math.round((minimum+index*(maximum-minimum)/3)/step)*step);ticks.append(mark);}
-  track.append(input,ticks);row.append(track,valueBox);wrapper.append(caption,row);
-  const show=()=>{input.max=String(maximum);input.value=String(seconds);const fraction=Math.max(0,Math.min(1,(seconds-minimum)/(maximum-minimum)));input.style.setProperty('--duration-fill',`calc(${fraction*100}% + var(--duration-thumb-width) * ${.5-fraction})`);input.setAttribute('aria-valuetext',seconds+' 秒');number.value=String(seconds);};show();
+  row.append(slider,valueBox);wrapper.append(caption,row);
+  const show=()=>{input.value=String(seconds);refresh();input.setAttribute('aria-valuetext',seconds+' 秒');number.value=String(seconds);};show();
   config.settings.duration=seconds;
   const commit=()=>{if(config.settings.duration!==seconds){config.settings.duration=seconds;onChange();}};
   input.oninput=()=>{seconds=Number(input.value);show();};input.onchange=commit;

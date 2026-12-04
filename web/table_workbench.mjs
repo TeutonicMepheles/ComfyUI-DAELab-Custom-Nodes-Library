@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import {tableDialog,tableButton} from './data_table_editor.mjs?v=20261023-h3-size-r3';
 import {isNodeAvailableInAppMode} from './app_mode_bypass_model.mjs';
 
@@ -8,9 +9,12 @@ export function createWorkbench(node,surface,{title='表格工作台',triggerLab
     const height=()=>Math.max(360,Math.min(1000,Number(node.properties.daelabTableHeight)||520));
     const applyHeight=()=>{host.style.cssText=`height:${height()}px;min-height:${height()}px;max-height:${height()}px;width:100%`;};
     applyHeight();
-    const size=document.createElement('label');size.className='table-height';size.textContent='面板高度';
-    const slider=document.createElement('input');slider.type='range';slider.min='360';slider.max='1000';slider.step='20';slider.value=height();slider.setAttribute('aria-label','表格面板高度');
-    slider.oninput=()=>{node.properties.daelabTableHeight=Number(slider.value);applyHeight();onResize();node.graph?.setDirtyCanvas?.(true,true);};size.append(slider);surface.append(size);
+    const { element: size, input: slider, refresh: refreshSlider, dispose: disposeSlider } = createValueSlider({
+        label: '面板高度', min: 360, max: 1000, step: 20, value: height(), format: value => value + ' px',
+    });
+    size.classList.add('table-height');
+    slider.setAttribute('aria-label','表格面板高度');
+    slider.oninput=()=>{node.properties.daelabTableHeight=Number(slider.value);applyHeight();onResize();node.graph?.setDirtyCanvas?.(true,true);};surface.append(size);
     const placeholder=document.createElement('div');placeholder.className='dae-workbench-placeholder';placeholder.hidden=true;
     placeholder.append(document.createTextNode('正在工作台中编辑'),tableButton('返回节点',()=>close()));host.append(surface,placeholder);
     let dialog=null,opener=null;
@@ -34,7 +38,7 @@ export function createWorkbench(node,surface,{title='表格工作台',triggerLab
     }
     const onSync=()=>{if(!node.graph||!isNodeAvailableInAppMode(node)){onClose();close();}};
     globalThis.addEventListener('daelab:app-mode-synced',onSync);
-    return {host,trigger,open,close,height,restoreHeight(){applyHeight();slider.value=height();},destroy(){close();globalThis.removeEventListener('daelab:app-mode-synced',onSync);}};
+    return {host,trigger,open,close,height,restoreHeight(){applyHeight();slider.value=height();refreshSlider();},destroy(){close();disposeSlider();globalThis.removeEventListener('daelab:app-mode-synced',onSync);}};
 }
 
 export function showExistingPanel(node,panel,title){

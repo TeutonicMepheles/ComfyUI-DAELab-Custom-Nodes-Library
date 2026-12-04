@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { app } from "/scripts/app.js";
 import {
@@ -5,7 +6,6 @@ import {
   BADGE_RELIEF_NATIVE_WIDGET_NAME,
   BADGE_RELIEF_PANEL_WIDGET_NAME,
   collapseBadgeReliefPanelInputs,
-  getReliefLevelSpec,
   normalizeReliefLevel,
 } from "./badge_relief_prompt_panel.mjs?v=20260916-content-1";
 
@@ -106,14 +106,13 @@ function syncPanelControls(node) {
   if (!panel || !widget) return;
 
   const level = normalizeReliefLevel(widget.value);
-  const spec = getReliefLevelSpec(level);
   const disabled = Boolean(
     isReliefWidgetLinked(node) || widget.disabled || widget.options?.disabled,
   );
 
   panel.range.value = String(level);
   panel.range.disabled = disabled;
-  panel.valueLabel.textContent = `${level} · ${spec.title}`;
+  panel.refreshSlider();
 
   for (const button of panel.buttons) {
     const active = Number(button.dataset.level) === level;
@@ -171,24 +170,11 @@ function createPanelElement(node) {
     "font:13px sans-serif",
   ].join(";");
 
-  const header = document.createElement("div");
-  header.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:center";
-
-  const title = document.createElement("span");
-  title.textContent = badgeText("relief_prompt.text_001");
-  title.style.cssText = "font-weight:600;color:#d9dce2";
-
-  const valueLabel = document.createElement("span");
-  valueLabel.style.cssText = "color:#9fb0ff;font-size:12px;white-space:nowrap";
-  header.append(title, valueLabel);
-
-  const range = document.createElement("input");
-  range.type = "range";
-  range.min = "0";
-  range.max = "5";
-  range.step = "1";
+  const { element: levelSlider, input: range, refresh: refreshSlider } = createValueSlider({
+    label: badgeText("relief_prompt.text_001"), min: 0, max: 5, value: 0,
+    format: value => `${value} · ${BADGE_RELIEF_LEVELS[value].title}`,
+  });
   range.setAttribute("aria-label", badgeText("relief_prompt.text_002"));
-  range.style.cssText = "width:100%;height:18px;margin:0;accent-color:#6f8cff;cursor:pointer";
   range.addEventListener("input", (event) => {
     setReliefLevel(node, event.currentTarget.value, event);
   });
@@ -232,8 +218,8 @@ function createPanelElement(node) {
     element.addEventListener(eventName, (event) => event.stopPropagation());
   }
 
-  element.append(header, range, segments);
-  return { element, valueLabel, range, buttons };
+  element.append(levelSlider, segments);
+  return { element, refreshSlider, range, buttons };
 }
 
 function installReliefPanel(node) {

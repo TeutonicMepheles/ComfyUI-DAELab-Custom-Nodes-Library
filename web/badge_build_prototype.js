@@ -1180,7 +1180,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-color-popup {position:fixed;z-index:100000;width:260px;padding:12px;border:1px solid #647885;border-radius:8px;background:#202a31;color:#e5edf4;box-shadow:0 8px 30px #0008;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;}
     .badge-color-popup[hidden] {display:none;}
     .badge-color-popup canvas {display:block;width:240px;height:130px;margin:8px 0;cursor:crosshair;}
-    .badge-color-popup label {display:flex;align-items:center;gap:8px;margin:6px 0;}
+    .badge-color-popup label:not(.cnl-value-slider) {display:flex;align-items:center;gap:8px;margin:6px 0;}
     .badge-color-popup input {min-width:0;flex:1;background:#303d47;color:white;}
     .badge-color-popup button {padding:5px 8px;margin:4px 4px 0 0;background:#315d7b;color:white;border:1px solid #6990ab;border-radius:4px;cursor:pointer;}
     .badge-build-bar,.badge-build-sections {display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:4px 0;}
@@ -1202,7 +1202,7 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-height-tier {border:1px solid #414c55;border-radius:8px;padding:8px;margin-bottom:6px;background:#20262b;}
     .badge-height-tier[data-over] {border-color:#25c9b5;background:#23463f;}
     .badge-height-tier-title {display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px;}
-    .badge-height-alpha {display:flex;align-items:center;gap:6px;white-space:nowrap;font-weight:normal;color:#bdc9d2;}
+    .badge-height-alpha {width:clamp(132px,36%,230px); }
     .badge-height-tier-actions {margin-left:auto;display:flex;gap:6px;}
     .badge-height-tier-actions button {display:flex;align-items:center;gap:4px;white-space:nowrap;}
     .badge-height-tier-actions img {width:16px;height:16px;filter:invert(1);}
@@ -1214,11 +1214,6 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-height-tier[data-over="add"] .badge-height-color-list {outline:2px dashed #25c9b5;outline-offset:3px;}
     .badge-height-drag-ghost {position:fixed;z-index:99999;pointer-events:none;display:flex;gap:5px;align-items:center;padding:10px;border:1px solid #25c9b5;border-radius:8px;background:#23393e;color:white;box-shadow:0 4px 20px #0008;}
     .badge-height-drag-ghost span {width:18px;height:18px;border:1px solid #aaa;border-radius:3px;}
-    .badge-height-alpha-track {display:flex;flex-direction:column;width:160px;}
-    .badge-height-alpha-value {min-width:4ch;text-align:right;font-variant-numeric:tabular-nums;color:#e4eaee;}
-    .badge-height-alpha input[type=range] {width:100%;margin:0;padding:0;accent-color:#62a7d7;border:0;cursor:pointer;}
-    .badge-height-alpha-ticks {display:flex;justify-content:space-between;padding:0 7px;pointer-events:none;}
-    .badge-height-alpha-ticks i {height:4px;width:1px;background:#8a99a5;}
     .badge-height-count {display:flex;align-items:center;gap:10px;}
     .badge-height-count button {width:30px;height:30px;}
     .badge-height-tier-title > span {width:16px;height:16px;border:1px solid #88929b;border-radius:3px;}
@@ -1233,18 +1228,18 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-height-color [draggable] {cursor:grab;padding:4px;}
     .badge-height-color input[type=color] {width:30px;height:30px;padding:2px;cursor:pointer;}
     .badge-height-color .height-hex {width:78px;}
+    .badge-height-threshold {flex:1 1 130px;}
     .badge-height-color input[type=number] {width:48px;padding-inline:4px;appearance:textfield;}
     .badge-height-color input[type=number]::-webkit-inner-spin-button,
     .badge-height-color input[type=number]::-webkit-outer-spin-button {appearance:none;margin:0;}
     .badge-height-color select {width:85px;}
-    .badge-height-color label {display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+    .badge-height-color label:not(.cnl-value-slider) {display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
     @container (max-width:400px) {
         .badge-height-cards {margin-left:0;grid-template-columns:minmax(0,1fr);gap:6px;}
         .badge-feature-content .badge-height-cards {padding:4px!important;}
         .badge-height-color {flex-wrap:wrap;gap:4px;}
         .badge-height-color-list .height-hex {min-width:8ch;}
         .badge-height-alpha {order:1;flex-basis:100%;min-width:0;}
-        .badge-height-alpha-track {flex:1;min-width:0;width:auto;}
     }
     .badge-height-board :focus-visible {outline:2px solid #74baff;outline-offset:2px;}
     .badge-build-mask-preview + span {margin-left:0!important;flex:none;}
@@ -1260,9 +1255,6 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-material-compact-target > button {display:flex!important;align-items:center;gap:6px;min-width:0;width:100%;height:30px;}
     .badge-material-compact-target > button img {width:22px!important;height:22px!important;flex:none;}
     .badge-material-compact-target > button span:first-of-type {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-    .badge-material-compact-strength {display:flex;align-items:center;gap:4px;font-size:12px;color:#aeb4bc;}
-    .badge-material-compact-strength input {width:100%!important;min-width:50px!important;flex:1;accent-color:#62a7d7;cursor:pointer;}
-    .badge-material-compact-strength > span {flex:none;}
     [data-badge-build="1"] .daelab-badge-material-region-v1-panel > div:first-child > button:nth-of-type(3),
     [data-badge-build="1"] .daelab-badge-material-region-v1-panel > div:first-child > [data-role="config-status"],
     [data-badge-build="1"] .daelab-badge-material-region-v1-panel > div:first-child > [data-role="config-status"] + span {display:none!important;}

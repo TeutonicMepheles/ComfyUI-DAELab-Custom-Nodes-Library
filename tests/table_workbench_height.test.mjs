@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {createWorkbench} from '../web/table_workbench.mjs';
 
 test('configure restores explicit height after the panel was created, without borrowing node height',()=>{
-    const element=()=>({style:{},append(){},setAttribute(){}});
-    globalThis.document={createElement:element,createTextNode:t=>t};
+    const element=()=>({
+        style:{setProperty(){}}, dataset:{}, classList:{add(){}},
+        append(){}, setAttribute(){}, getAttribute(){return null;}, removeAttribute(){},
+        addEventListener(){}, removeEventListener(){},
+        get valueAsNumber(){return Number(this.value);},
+    });
+    globalThis.document={createElement:element,createTextNode:t=>t,getElementById:()=>null,head:element()};
     globalThis.addEventListener=()=>{};globalThis.removeEventListener=()=>{};
     const node={properties:{},size:[720,9000]},surface=element();
     const panel=createWorkbench(node,surface);

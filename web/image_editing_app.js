@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
 import { getRootGraphSafely, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
@@ -601,10 +602,12 @@ function mount(graph, root, stage, marker) {
         render();
         previewMask.focus();
     },{signal});
-    const brushSize = element('label',drawingTools,'画笔大小','cnl-edit-row cnl-edit-brush-size');
-    if (methodSettings) drawingTools.insertBefore(brushSize,drawingActions);
-    const size = field(element('input',brushSize));
-    size.type='range';size.min='4';size.max='70';size.value='18';size.setAttribute('aria-label','画笔大小');size.title='画笔大小';
+    const { element: brushSize, input: size, dispose: disposeSize } = createValueSlider({
+        label: '画笔大小', min: 4, max: 70, value: 18,
+    });
+    brushSize.classList.add('cnl-edit-brush-size');
+    drawingTools.insertBefore(brushSize, methodSettings ? drawingActions : null);
+    releases.push(disposeSize);
     size.addEventListener('input',render,{signal});
     const editor = createSelectionEditor(canvas,{update:changed,sample(value){
         const {picker}=colorRows[activeColor];

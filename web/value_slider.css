@@ -1,0 +1,70 @@
+.cnl-value-slider {
+    position:relative;
+    display:grid;
+    grid-template-columns:minmax(0,max-content) minmax(28px,1fr) max-content;
+    grid-template-areas:"caption track value";
+    align-items:center;
+    gap:4px;
+    min-width:0;
+    height:var(--cnl-slider-height,36px);
+    box-sizing:border-box;
+    padding-inline:8px;
+    border:1px solid var(--badge-border,#52606b);
+    border-radius:8px;
+    background:var(--badge-control,#292c31);
+    color:var(--badge-text,#eef1f4);
+    font:500 var(--cnl-slider-font-size,12px)/1.5 var(--cnl-app-font,var(--dae-font-family,sans-serif));
+    cursor:ew-resize;
+}
+.cnl-value-slider > span { white-space:nowrap; pointer-events:none; }
+.cnl-value-slider > span:first-child { grid-area:caption; overflow:hidden; text-overflow:ellipsis; }
+.cnl-value-slider-value { grid-area:value; min-width:0; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; font-weight:600; }
+.cnl-value-slider > input[type=range] {
+    grid-area:track;
+    min-width:0;
+    width:100%!important;
+    height:100%!important;
+    margin:0!important;
+    appearance:none;
+    padding:0!important;
+    border:0!important;
+    border-radius:4px;
+    background:var(--cnl-slider-background,linear-gradient(to right,
+        var(--cnl-slider-progress,var(--badge-selected,#42626c)) var(--cnl-slider-fill,0%),
+        transparent var(--cnl-slider-fill,0%)))!important;
+    box-shadow:none!important;
+    outline:none!important;
+    cursor:inherit;
+    touch-action:pan-y;
+}
+.cnl-value-slider:has(input:focus-visible) {
+    outline:2px solid var(--badge-focus,#80bfff);
+    outline-offset:2px;
+}
+.cnl-value-slider:has(input:disabled) { opacity:.5; cursor:default; }
+
+/* Keep the native thumb visible at its actual drag position. */
+.cnl-value-slider > input::-webkit-slider-thumb {
+    appearance:none;
+    width:6px;
+    height:22px;
+    border:1px solid #1118;
+    border-radius:4px;
+    background:#f5f7fa;
+    box-shadow:0 0 0 1px #0005;
+}
+.cnl-value-slider > input::-moz-range-thumb {
+    box-sizing:border-box;
+    width:6px;
+    height:22px;
+    border:1px solid #1118;
+    border-radius:4px;
+    background:#f5f7fa;
+    box-shadow:0 0 0 1px #0005;
+}
+
+.cnl-value-slider[hidden] { display:none; }
+.cnl-hue-slider {
+    --cnl-slider-background:linear-gradient(#0009,#0009),linear-gradient(to right,
+        #f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+}

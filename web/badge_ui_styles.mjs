@@ -100,7 +100,7 @@ export const BADGE_UI_CSS = `
   opacity:1!important;color:#88949e!important;background-color:#252c32!important;border-color:#3c464e!important;cursor:not-allowed;
 }
 [data-badge-ui="87"] .badge-generation-dimensions label[data-disabled="true"] {opacity:1;color:#88949e;background:#252c32;}
-[data-badge-ui="87"] :is(button,input,select,textarea,summary):not(.cnl-generation-ui *):focus-visible {outline:2px solid var(--badge-focus)!important;outline-offset:2px;}
+[data-badge-ui="87"] :is(button,input,select,textarea,summary):not(.cnl-generation-ui *, .cnl-value-slider > input):focus-visible {outline:2px solid var(--badge-focus)!important;outline-offset:2px;}
 @container (max-width:620px) {
   [data-badge-ui="87"] .badge-material-compact-line {grid-template-columns:32px 116px 74px minmax(100px,1fr);}
   [data-badge-ui="87"] .badge-material-compact-strength {grid-column:2 / 4;}

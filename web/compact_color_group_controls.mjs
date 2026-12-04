@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 export function compactInputStyle(extra = "") {
     return [
@@ -115,33 +116,15 @@ export function createCompactColorControl({
 }
 
 export function createCompactThresholdControl({ threshold, onCommit }) {
-    const wrapper = document.createElement("label");
-    wrapper.style.cssText = "height:26px;min-width:0;display:grid;grid-template-columns:auto minmax(42px,1fr);align-items:center;gap:4px";
-    const label = document.createElement("span");
-    label.textContent = badgeText("compact_color_group_controls.text_005");
-    label.title = badgeText("compact_color_group_controls.text_006");
-    label.style.cssText = "font:11px sans-serif;color:#aeb4bc;white-space:nowrap";
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.max = "255";
-    input.step = "1";
-    input.value = String(threshold);
-    input.setAttribute("aria-label", badgeText("compact_color_group_controls.text_007"));
-    input.setAttribute("aria-description", badgeText("compact_color_group_controls.text_008"));
-    input.title = badgeText("compact_color_group_controls.text_009");
-    input.style.cssText = compactInputStyle("width:100%;padding:2px 4px;text-align:center;cursor:ew-resize;user-select:none");
-
-    const commit = (value) => {
-        const normalized = onCommit?.(value);
+    const { element, input, refresh } = createValueSlider({
+        label: badgeText("compact_color_group_controls.text_005"), min: 0, max: 255, value: threshold,
+    });
+    input.addEventListener("change", () => {
+        const normalized = onCommit?.(input.value);
         if (normalized != null) input.value = String(normalized);
-        return normalized;
-    };
-    input.addEventListener("change", () => commit(input.value));
-
-    bindCompactNumberDrag(input, {onCommit: commit, valueFromDrag: compactThresholdValueFromDrag});
-    wrapper.append(label, input);
-    return wrapper;
+        refresh();
+    });
+    return element;
 }
 
 export function boundedNumberDragValue(start, delta, min, max, step = 1, pixelsPerStep = 12) {

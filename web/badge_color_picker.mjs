@@ -1,3 +1,4 @@
+import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { imagePoint } from './badge_build_preview_model.mjs';
 import { attachImageColorLoupe, COLOR_SAMPLE_CURSOR } from './image_color_loupe.mjs?v=20261127-card-proportions';
@@ -30,16 +31,21 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         return value ? {x:point[0],y:point[1],value} : null;
     });
     const panel=document.createElement('div');panel.className='badge-color-popup';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-label',badgeText("color_picker.text_001"));
-    panel.innerHTML='<strong></strong><canvas width="240" height="130"></canvas><label><input type="range" min="0" max="360" value="180"></label><label><input type="text" maxlength="7"></label><div><button type="button" data-pick></button><button type="button" data-apply></button><button type="button" data-close></button></div>';
+    panel.innerHTML='<strong></strong><canvas width="240" height="130"></canvas><label><input type="text" maxlength="7"></label><div><button type="button" data-pick></button><button type="button" data-apply></button><button type="button" data-close></button></div>';
     panel.querySelector('strong').textContent = badgeText('color_picker.heading');
     panel.querySelector('canvas').setAttribute('aria-label', badgeText('color_picker.palette'));
-    const labels = panel.querySelectorAll('label');
-    labels[0].prepend(document.createTextNode(badgeText('color_picker.hue')));
-    labels[1].prepend(document.createTextNode(badgeText('color_picker.hex_label')));
+    const hexLabel = panel.querySelector('label');
+    hexLabel.prepend(document.createTextNode(badgeText('color_picker.hex_label')));
+    const { element: hueSlider, input: hue, refresh: refreshHue, dispose: disposeHue } = createValueSlider({
+        label: badgeText('color_picker.hue').trim(), min: 0, max: 360, step: sample ? 1 : 'any',
+        value: 180, format: value => Math.round(value) + '°',
+    });
+    hueSlider.classList.add('cnl-hue-slider');
+    hexLabel.before(hueSlider);
     panel.querySelector('input[type=text]').setAttribute('aria-label', badgeText('color_picker.hex_aria'));
     for (const key of ['pick', 'apply', 'close']) panel.querySelector(`[data-${key}]`).textContent = badgeText(`color_picker.${key}`);
     const pickButton = panel.querySelector('[data-pick]');
-    const palette=panel.querySelector('canvas'),hue=panel.querySelector('input[type=range]'),hex=panel.querySelector('input[type=text]');
+    const palette=panel.querySelector('canvas'),hex=panel.querySelector('input[type=text]');
     const swatch = document.createElement('span');
     const point = document.createElement('span');
     let channels = [];
@@ -61,14 +67,11 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         area.append(palette,point);
         const adjustment = document.createElement('div');
         adjustment.className = 'cnl-edit-picker-adjustment';
-        labels[0].before(adjustment);
+        hueSlider.before(adjustment);
         swatch.className = 'cnl-edit-picker-swatch';
         swatch.setAttribute('aria-hidden','true');
-        hue.step = 'any';
-        hue.setAttribute('aria-label',badgeText('color_picker.hue').trim());
-        adjustment.append(swatch,hue);
+        adjustment.append(swatch,hueSlider);
         if (pickFromImage) adjustment.append(pickButton);
-        labels[0].remove();
         const rgb = document.createElement('div');
         rgb.className = 'cnl-edit-picker-rgb';
         channels = ['R','G','B'].map(name => {
@@ -93,8 +96,8 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
             hex.hidden = format.value !== 'hex';
         };
         format.addEventListener('change',showFormat);
-        labels[1].before(fields);
-        labels[1].remove();
+        hexLabel.before(fields);
+        hexLabel.remove();
         fields.append(format,rgb,hex);
         showFormat();
     }
@@ -124,7 +127,7 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
         const ctx = palette.getContext('2d');
         const {width,height} = palette;
         const pureHue = `hsl(${hue.value} 100% 50%)`;
-        if (!sample) hue.style.setProperty('--cnl-picker-hue',pureHue);
+        refreshHue();
         ctx.fillStyle = pureHue;
         ctx.fillRect(0,0,width,height);
         const saturationRamp = ctx.createLinearGradient(0,0,width,0);
@@ -274,5 +277,5 @@ export function attachBadgeColorPicker(root, canvas, prepareSource, sample, live
             if (event.relatedTarget && event.relatedTarget !== target && !panel.contains(event.relatedTarget)) close();
         });
     }
-    return {close,dispose(){close();loupe?.dispose();panel.remove();root.removeEventListener('click',open,true);canvas.removeEventListener('click',pick,true);window.removeEventListener('keydown', key, true);document.removeEventListener('pointerdown',outside,true);}};
+    return {close,dispose(){close();disposeHue();loupe?.dispose();panel.remove();root.removeEventListener('click',open,true);canvas.removeEventListener('click',pick,true);window.removeEventListener('keydown', key, true);document.removeEventListener('pointerdown',outside,true);}};
 }

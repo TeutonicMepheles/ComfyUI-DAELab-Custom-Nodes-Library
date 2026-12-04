@@ -1456,13 +1456,19 @@ async function checkColorGroupList(page, data, name) {
 
     const third = list.getByRole('option', { name: '颜色 3', exact: true });
     const hex = third.getByRole('textbox', { name: '颜色 3十六进制值' });
-    const threshold = third.getByRole('spinbutton');
+    const threshold = third.getByRole('slider');
     await rows.nth(1).press('Tab');
     assert.ok(await list.evaluate(element => element.contains(document.activeElement) &&
         document.activeElement.matches(':focus-visible')));
     await hex.fill('#436EAA');
     await hex.press('Enter');
-    await threshold.fill('47');
+    await threshold.evaluate(control => {
+        control.value = '46';
+        control.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await threshold.press('ArrowRight');
+    assert.equal(await threshold.inputValue(), '47');
+    assert.equal(await third.locator('.cnl-value-slider-value').textContent(), '47');
     await threshold.press('Tab');
     await third.getByRole('switch').check();
     assert.equal(await third.getAttribute('aria-selected'), 'true');

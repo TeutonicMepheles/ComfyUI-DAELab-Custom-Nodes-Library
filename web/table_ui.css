@@ -32,8 +32,7 @@
 .dae-table-panel .table-settings {margin-left:auto;position:relative}
 .dae-table-panel .table-settings[open] {display:flex;flex-wrap:wrap;gap:6px;background:var(--dae-surface-raised,#262626)}
 .dae-table-panel .table-help {margin-left:auto}
-.dae-table-panel .table-height {display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dae-text-muted,#b5b5b5)}
-.dae-table-panel .table-height input {width:100px;padding:0}
+.dae-table-panel .table-height {width:100%}
 .dae-table-panel .studio-groups {flex:1;min-height:0;overflow:auto}
 .dae-table-panel .studio-assets {display:flex;gap:8px;overflow:auto}
 .dae-table-panel .studio-asset {flex:0 0 96px}

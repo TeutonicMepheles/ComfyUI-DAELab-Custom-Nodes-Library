@@ -24,10 +24,19 @@ export const BADGE_UI_CSS = `
 [data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] {
   align-items:center;flex-wrap:wrap;gap:8px;padding:8px;z-index:12;background:#171717;
 }
-[data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] [role="tab"] {
-  min-height:36px;padding:6px 12px;font-weight:600;
+[data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] .badge-stage-tabs {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; flex:0 1 auto;
+  padding:4px; border-radius:10px; background:var(--badge-surface); max-width:100%;
 }
-[data-badge-ui="87"] .badge-stage-tabs {display:flex;align-items:center;gap:8px;flex:none;}
+[data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] .badge-stage-tabs > [role="tab"] {
+  min-height:36px; padding:4px 11px; font-weight:500; border:0; border-radius:8px; background:transparent;
+}
+[data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] .badge-stage-tabs > [role="tab"][aria-selected="true"] {
+  background:var(--badge-selected);
+}
+[data-badge-ui="87"][data-daelab-app-layout-owned="tabs"] .badge-stage-tabs > [role="tab"]:hover:not([aria-selected="true"],[aria-disabled="true"]) {
+  background:color-mix(in srgb,var(--badge-surface),var(--badge-text) 8%);
+}
 [data-badge-ui="87"] .badge-local-nav-source {
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1 1 220px;
   width:auto;min-width:220px;max-width:340px;margin:0;

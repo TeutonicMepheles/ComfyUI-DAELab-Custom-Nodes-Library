@@ -17,8 +17,8 @@
   box-sizing:border-box; color:var(--badge-text); font:400 var(--cnl-app-body-size)/1.5 var(--cnl-app-font); min-width:0;
 }
 .cnl-image-stage-tabs {
-  position:sticky; top:0; z-index:12; display:flex; flex-wrap:wrap; gap:8px;
-  padding:8px; background:#171717;
+  position:sticky; top:0; z-index:12; display:flex; flex-wrap:wrap; width:fit-content; max-width:100%;
+  box-sizing:border-box;
 }
 .cnl-image-editing { display:grid; gap:10px; padding:8px; }
 .cnl-edit-card {
@@ -30,7 +30,7 @@
 .cnl-image-editing :is(button,select,textarea,input),.cnl-image-stage-tabs button {
   max-width:100%; box-sizing:border-box; font:inherit; color:inherit;
 }
-.cnl-image-editing :is(button,select,textarea,input:not([type=file],[type=range])),.cnl-image-stage-tabs button {
+.cnl-image-editing :is(button,select,textarea,input:not([type=file],[type=range])) {
   border:1px solid var(--badge-border); border-radius:6px; background:var(--badge-control);
   min-height:36px; padding:5px 8px;
 }
@@ -69,9 +69,16 @@
   background:color-mix(in srgb,var(--badge-surface),var(--badge-control) 54%);
 }
 .cnl-edit-method-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
-.cnl-edit-method-choices { gap:4px; padding:4px; border-radius:10px; background:var(--badge-surface); }
-.cnl-image-editing .cnl-edit-method-choices > button {
-  min-height:30px; padding:4px 11px;
+.cnl-edit-method-choices,.cnl-image-stage-tabs { gap:4px; padding:4px; border-radius:10px; background:var(--badge-surface); }
+.cnl-image-editing .cnl-edit-method-choices > button,.cnl-image-stage-tabs > button {
+  min-height:30px; padding:4px 11px; border:0; border-radius:8px; background:transparent;
+}
+.cnl-image-stage-tabs > button,.cnl-image-editing[data-stage=cutout] .cnl-edit-method-choices > button { min-height:36px; }
+.cnl-image-editing .cnl-edit-method-choices > button:not(:disabled)[aria-selected=true],
+.cnl-image-stage-tabs > button[aria-selected=true] { background:var(--badge-selected); }
+.cnl-image-editing .cnl-edit-method-choices > button:not(:disabled):hover:not([aria-selected=true]),
+.cnl-image-stage-tabs > button:hover:not([aria-selected=true]) {
+  background:color-mix(in srgb,var(--badge-surface),var(--badge-text) 8%);
 }
 .cnl-edit-mask-actions {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;

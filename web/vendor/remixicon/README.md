@@ -47,3 +47,5 @@ Local image editing controls use the official Remix Icon 4.6.0 assets
 `Design/contrast-2-line.svg`, `Design/mark-pen-line.svg`, `Design/palette-line.svg`,
 `Design/pentagon-line.svg`, `Design/brush-line.svg`, and `Design/eraser-line.svg`
 from the published `remixicon` package under the bundled license.
+
+`stop-fill.svg` is from [Media/stop-fill.svg](https://github.com/Remix-Design/RemixIcon/blob/v4.6.0/icons/Media/stop-fill.svg) in Remix Icon v4.6.0 and uses the bundled license.

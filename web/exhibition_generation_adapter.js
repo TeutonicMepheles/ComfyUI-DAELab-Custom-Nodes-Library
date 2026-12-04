@@ -6,8 +6,8 @@ import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mj
 import { syncBooleanHierarchyGets } from './boolean_list_hierarchy_get.js?v=20261119-local-edit';
 import { findInspectorItem, getRootGraphSafely, getSelectedInputEntries, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { findLiveOwnedWidget } from './dynamic_widget_lifecycle.mjs';
-import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=20261120-build-sections';
-import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=vertical-features';
+import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=20261204-quality-row-capabilities';
+import { createExhibitionBuildPrompt, createExhibitionBuildWorkspace } from './exhibition_build_workspace.mjs?v=20261204-auto-prompt';
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
@@ -69,21 +69,19 @@ function capabilities(access) {
                     return { size: (presets.find(preset => preset.tier === selection(config)?.tier) ?? presets[0]).size };
                 },
             })),
-            specialSize('Custom', '自定义'),
         ] },
         { type: 'choices', kind: 'tier', label: '分辨率与尺寸',
-            hidden: config => !selection(config),
-            options: ['1K', '2K', '4K'].map(tier => ({
+            hidden: config => !selection(config) && !hasSize(config, 'Custom'),
+            options: [...['1K', '2K', '4K'].map(tier => ({
                 label: tier,
-                hidden: config => !available(config, { tier, ratio: selection(config)?.ratio }).length,
+                hidden: config => !available(config, selection(config) ? { tier, ratio: selection(config).ratio } : { tier }).length,
                 selected: config => selection(config)?.tier === tier,
-                patch: config => ({ size: available(config, { tier, ratio: selection(config)?.ratio })[0].size }),
-            })),
+                patch: config => ({ size: available(config, selection(config) ? { tier, ratio: selection(config).ratio } : { tier })[0].size }),
+            })), specialSize('Custom', '自定义')],
         },
         ...['width', 'height'].map(key => ({
             key, label: key === 'width' ? '宽' : '高', name: key === 'width' ? '宽度' : '高度',
             unit: 'px', type: 'number', limits: config => capability(config)?.[key],
-            hidden: config => config.size === 'auto',
             display: config => exhibitionDimension(config, key), disabled: config => config.size !== 'Custom' || !capability(config),
             group: 'dimensions', validate: config => validateExhibitionDimensions(config, capability(config)),
         })),
@@ -274,6 +272,22 @@ function promptBinding(graph) {
     if (entry?.node?.type === 'SeedreamExhibitionPromptBuilder') return entry;
 }
 
+function migrateExhibitionPromptDetails(graph, entry) {
+    if (!entry || exhibitionMarker(graph).layout !== 'four-tabs-v2') return;
+    const { node, widgetName } = entry;
+    if (node.inputs?.some(input => [widgetName, 'additional_details'].includes(input.name) && input.link != null)) return;
+    const prompt = findLiveOwnedWidget(node, widgetName);
+    const details = findLiveOwnedWidget(node, 'additional_details');
+    const text = typeof details?.value === 'string' ? details.value.trim() : '';
+    if (!prompt || !text) return;
+    const base = String(prompt.value ?? '').trimEnd();
+    changeGenerationGraph(graph, () => {
+        const sections = base.split(/\n[ \t]*\n/).map(section => section.trim());
+        if (!sections.includes(text)) writeField(node, widgetName, [base, text].filter(Boolean).join('\n\n'));
+        writeField(node, 'additional_details', '');
+    }, () => captureGenerationHistory(app, graph));
+}
+
 function basePromptRequired(node) {
     const source = resolveBooleanSource(node, 'use_theme_template');
     if (source.ok) return isNodeAvailableInAppMode(source.sourceNode) && !source.value;
@@ -442,7 +456,7 @@ app.registerExtension({
         document.head.append(style);
         const workspaceStyle = document.createElement('link');
         workspaceStyle.rel = 'stylesheet';
-        workspaceStyle.href = new URL('./exhibition_build_workspace.css?v=vertical-features-fit', import.meta.url).href;
+        workspaceStyle.href = new URL('./exhibition_build_workspace.css?v=20261204-auto-prompt', import.meta.url).href;
         document.head.append(workspaceStyle);
         for (const [, stage] of STAGES) {
             void loadModelAccess(api, 'exhibition', stage).then(data => {
@@ -705,6 +719,7 @@ app.registerExtension({
                 const items = inputKeys.map(key => findInspectorItem(byKey, key, graph.id));
                 const enabled = isNodeAvailableInAppMode(node);
                 const entry = promptBinding(graph);
+                migrateExhibitionPromptDetails(graph, entry);
                 const promptWidget = entry && findLiveOwnedWidget(entry.node, entry.widgetName);
                 const promptVisible = Boolean(promptWidget && isNodeAvailableInAppMode(entry.node));
                 if (current?.panel && (current.node !== node || current.promptNode !== entry?.node)) unmount();

@@ -1,17 +1,8 @@
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { app } from "/scripts/app.js";
-import {
-    applyCompactGroupSelection,
-    bindCompactGroupSelection,
-    compactInputStyle,
-    createCompactColorControl,
-    createCompactThresholdControl,
-} from "./compact_color_group_controls.mjs?v=20260916-content-1";
-import {
-    LIST_EDITOR_ICONS,
-    createIconButton,
-    stopCanvasPropagation,
-} from "./list_editor_controls.mjs?v=20260901-1";
+import { applyCompactGroupSelection, compactInputStyle } from "./compact_color_group_controls.mjs";
+import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from "./mask_color_group_list.mjs";
+import { stopCanvasPropagation } from "./list_editor_controls.mjs?v=20260901-1";
 import {
     MAX_MASK_V1_GROUPS,
     MULTI_COLOR_MASK_V1_PANEL_WIDGET_NAME,
@@ -191,128 +182,21 @@ function setSelectedGroup(node, groupId) {
     );
 }
 
-function createColorControl(node, group, card) {
-    return createCompactColorControl({
-        color: group.color,
-        onCommit: (value) => {
-            const config = updateMaskGroup(getConfig(node), group.id, { color: value });
-            const updated = config.groups.find(({ id }) => id === group.id);
-            if (!updated) return null;
-            card.style.setProperty("--mask-group-color", updated.color);
-            commitConfig(node, config, { selectedId: group.id });
-            return updated.color;
-        },
-        getCurrentColor: () => getConfig(node).groups.find(({ id }) => id === group.id)?.color,
-    });
-}
-
-function createThresholdControl(node, group) {
-    return createCompactThresholdControl({
-        threshold: group.threshold,
-        onCommit: (value) => {
-            const config = updateMaskGroup(getConfig(node), group.id, { threshold: value });
-            const updated = config.groups.find(({ id }) => id === group.id);
-            commitConfig(node, config, { selectedId: group.id });
-            return updated?.threshold;
-        },
-    });
-}
-
-function createInvertControl(node, group) {
-    const rowLabel = document.createElement("span");
-    rowLabel.textContent = badgeText("multi_color_mask_v1.text_001");
-    rowLabel.style.cssText = "font:11px sans-serif;color:#aeb4bc;white-space:nowrap";
-
-    const control = document.createElement("label");
-    control.style.cssText = [
-        "height:26px",
-        "display:flex",
-        "align-items:center",
-        "gap:7px",
-        "box-sizing:border-box",
-        "padding:0 8px",
-        "border:1px solid #45484e",
-        "border-radius:5px",
-        "background:#292c31",
-        "color:#d7dade",
-        "font:11px sans-serif",
-        "cursor:pointer",
-    ].join(";");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = group.invert;
-    checkbox.setAttribute("aria-label", badgeText("multi_color_mask_v1.text_002"));
-    checkbox.style.cssText = "width:14px;height:14px;margin:0;accent-color:#4ca2d9";
-    const text = document.createElement("span");
-    text.textContent = badgeText("multi_color_mask_v1.text_003");
-    checkbox.addEventListener("change", () => {
-        const config = updateMaskGroup(getConfig(node), group.id, { invert: checkbox.checked });
-        const updated = config.groups.find(({ id }) => id === group.id);
-        if (updated) checkbox.checked = updated.invert;
-        commitConfig(node, config, { selectedId: group.id });
-    });
-    control.append(checkbox, text);
-    return { rowLabel, control };
-}
-
-function createGroupCard(node, group, index) {
-    const card = document.createElement("div");
-    card.dataset.colorGroupId = group.id;
-    card.setAttribute("role", "option");
-    card.tabIndex = 0;
-    card.style.cssText = [
-        "height:64px",
-        "min-height:64px",
-        "display:grid",
-        "grid-template-rows:26px 26px",
-        "gap:4px",
-        "box-sizing:border-box",
-        "padding:3px 6px",
-        "border:1px solid #3f4248",
-        "border-radius:6px",
-        "background:#23262a",
-        "cursor:default",
-        "transition:border-color 80ms linear,background 80ms linear",
-    ].join(";");
-
-    const firstRow = document.createElement("div");
-    firstRow.style.cssText = "min-width:0;display:grid;grid-template-columns:52px minmax(110px,1fr) 96px;align-items:center;gap:6px";
-    const groupLabel = document.createElement("span");
-    groupLabel.textContent = badgeText("multi_color_mask_v1.text_004", {p0: (index + 1)});
-    groupLabel.style.cssText = "font:11px sans-serif;color:#c5c9cf;white-space:nowrap";
-    firstRow.append(groupLabel, createColorControl(node, group, card), createThresholdControl(node, group));
-
-    const secondRow = document.createElement("div");
-    secondRow.style.cssText = "min-width:0;display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:6px";
-    const invert = createInvertControl(node, group);
-    secondRow.append(invert.rowLabel, invert.control);
-
-    card.append(firstRow, secondRow);
-    bindCompactGroupSelection(card, () => setSelectedGroup(node, group.id));
-    return card;
-}
-
 function createToolbar(node, config, selectedId) {
-    const toolbar = document.createElement("div");
-    toolbar.style.cssText = "height:34px;min-height:34px;display:flex;align-items:center;gap:6px;padding:4px 6px;box-sizing:border-box;background:#202226";
-    toolbar.appendChild(createIconButton(
-        LIST_EDITOR_ICONS.addRoot,
-        badgeText("multi_color_mask_v1.text_005"),
-        () => {
+    const controls = createMaskGroupToolbar({
+        addLabel: badgeText("multi_color_mask_v1.text_005"),
+        removeLabel: badgeText("multi_color_mask_v1.text_006"),
+        onAdd() {
             const result = addMaskGroupAfter(getConfig(node), node._multiColorMaskV1SelectedId);
             commitConfig(node, result.config, { selectedId: result.selectedId, render: true, fit: true });
         },
-        config.groups.length >= MAX_MASK_V1_GROUPS,
-    ));
-    toolbar.appendChild(createIconButton(
-        LIST_EDITOR_ICONS.remove,
-        badgeText("multi_color_mask_v1.text_006"),
-        () => {
+        onRemove() {
             const result = removeSelectedMaskGroup(getConfig(node), node._multiColorMaskV1SelectedId);
             commitConfig(node, result.config, { selectedId: result.selectedId, render: true, fit: true });
         },
-        config.groups.length <= 1 || !selectedId,
-    ));
+    });
+    controls.update(config.groups.length >= MAX_MASK_V1_GROUPS, config.groups.length <= 1 || !selectedId);
+    const toolbar = controls.element;
 
     const outputLabel = document.createElement("span");
     outputLabel.textContent = badgeText("multi_color_mask_v1.text_007");
@@ -330,7 +214,10 @@ function createToolbar(node, config, selectedId) {
     output.addEventListener("change", () => {
         commitConfig(node, setMaskOutput(getConfig(node), output.value), { selectedId });
     });
-    toolbar.append(outputLabel, output);
+    const outputField = document.createElement("label");
+    outputField.className = "dae-mask-group-output";
+    outputField.append(outputLabel, output);
+    toolbar.append(outputField);
 
     const count = document.createElement("span");
     count.className = "daelab-multi-color-mask-v1-count";
@@ -353,11 +240,23 @@ function renderPanel(node) {
 
     const fragment = document.createDocumentFragment();
     fragment.appendChild(createToolbar(node, config, selectedId));
-    const list = document.createElement("div");
-    list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", badgeText("multi_color_mask_v1.text_009"));
-    list.style.cssText = "min-height:0;display:flex;flex-direction:column;gap:2px;padding:4px 6px;box-sizing:border-box";
-    config.groups.forEach((group, index) => list.appendChild(createGroupCard(node, group, index)));
+    const list = createMaskGroupList(badgeText("multi_color_mask_v1.text_009"));
+    config.groups.forEach((group, index) => {
+        const update = patch => {
+            const next = updateMaskGroup(getConfig(node), group.id, patch);
+            commitConfig(node, next, { selectedId: group.id });
+            return next.groups.find(item => item.id === group.id);
+        };
+        list.append(createMaskGroupRow({
+            id: group.id, group,
+            name: badgeText("multi_color_mask_v1.text_004", {p0: index + 1}),
+            invertLabel: badgeText("multi_color_mask_v1.text_003"),
+            invertName: badgeText("multi_color_mask_v1.text_002"),
+            select: () => setSelectedGroup(node, group.id),
+            getCurrentColor: () => getConfig(node).groups.find(item => item.id === group.id)?.color,
+            update,
+        }).row);
+    });
     fragment.appendChild(list);
     panel.element.replaceChildren(fragment);
 
@@ -378,7 +277,7 @@ function renderPanel(node) {
 function createPanelElement() {
     const element = document.createElement("div");
     element.className = "daelab-multi-color-mask-v1-panel";
-    element.style.cssText = "width:100%;overflow:hidden;box-sizing:border-box;border:1px solid #36393f;border-radius:6px;background:#202226";
+    styleMaskGroupPanel(element);
     for (const eventName of [
         "pointerdown",
         "pointerup",

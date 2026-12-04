@@ -21,6 +21,7 @@ const imageNames = new Set([
     ...badgeWorkflow.nodes.filter(node => [1, 2].includes(node.id)),
 ].map(node => node.widgets_values[0]));
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><path fill="#17678b" d="M0 0h320v200H0z"/><circle cx="160" cy="100" r="48" fill="#fff"/></svg>';
+const referenceEmptyText = '拖入或从上方选项按钮上传参考图';
 const uploadedName = 'ui-lint-reference.png';
 imageNames.add(uploadedName);
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -68,6 +69,13 @@ async function checkCutoutModel(editor, name, description) {
     await visible(details.getByText(description));
     assert.equal(await selected.getAttribute('aria-selected'), 'true');
     assert.equal(await selected.getAttribute('aria-controls'), await details.getAttribute('id'));
+    assert.ok(await methods.evaluate(group => {
+        const tabs = [...group.querySelectorAll('[role="tab"]')];
+        const [first, second] = tabs.map(tab => tab.getBoundingClientRect());
+        return group.matches('.cnl-edit-segmented-choices') && group.scrollWidth <= group.clientWidth + 1 &&
+            Math.abs(first.width - second.width) <= 1 && Math.abs(first.top - second.top) <= 1 &&
+            tabs.every(tab => getComputedStyle(tab).borderInlineStartWidth === '0px');
+    }), 'Cutout modes must share one segmented control and fit the sidebar.');
     assert.ok(await details.evaluate(panel => {
         const card = panel.closest('.cnl-edit-card');
         return card.querySelector('[role="tablist"]') && card.nextElementSibling?.querySelector('.cnl-edit-base-preview') &&
@@ -318,7 +326,11 @@ async function checkBadgeNativeChrome(page) {
     const referenceCard = root.locator('.badge-base-original');
     const featureCard = root.locator('.badge-feature-list');
     const featureTitle = featureCard.getByRole('heading', { name: '功能列表' });
-    const features = featureCard.locator('.badge-build-sections');
+    const featureEnd = featureCard.locator('.badge-feature-end');
+    const featureSwitch = name => root.getByRole('switch', { name: name + '启用', exact: true });
+    const background = button(featureCard, '背景 / 镂空剔除');
+    const heightFeature = button(featureCard, '高度建立');
+    const download = button(featureCard, '下载图片');
     const maskRow = root.locator('[data-widget-key$=":47:multi_color_mask_v1_panel"]');
     const maskPanel = maskRow.locator('.daelab-multi-color-mask-v1-panel');
     const resize = featureCard.locator('.badge-feature-content:not([hidden]) .badge-reference-resize');
@@ -357,26 +369,63 @@ async function checkBadgeNativeChrome(page) {
         await assertHeight(referenceFrame, 96);
         await referenceHandle.dblclick();
         assert.equal(await referenceFrame.getAttribute('data-cnl-preview-sized'), null);
-        await checkInsets(featureCard, featureCard, featureTitle, features);
+        const firstSwitch = await featureSwitch('背景 / 镂空剔除').boundingBox();
+        const secondSwitch = await featureSwitch('高度建立').boundingBox();
+        const backgroundTitle = await background.boundingBox();
+        const heightTitle = await heightFeature.boundingBox();
+        assert.ok(firstSwitch.y < secondSwitch.y && Math.abs(firstSwitch.x - secondSwitch.x) <= 1);
+        assert.ok(firstSwitch.x + firstSwitch.width < backgroundTitle.x);
+        assert.equal(backgroundTitle.x, heightTitle.x);
+        assert.equal(backgroundTitle.width, heightTitle.width);
         await reference.hover();
         await checkBuildCardOrder(root);
         for (const name of ['背景 / 镂空剔除', '高度建立']) {
-            const enabled = root.getByRole('switch', { name: name + '启用', exact: true });
+            const enabled = featureSwitch(name);
             if (!(await enabled.isChecked())) await enabled.click();
             const section = button(root, name);
             if (await section.getAttribute('aria-expanded') !== 'true') await section.press('Enter');
             await visible(section.and(page.locator('[aria-expanded="true"]')));
             if (name.startsWith('背景')) {
-                await checkInsets(featureCard, maskRow, featureTitle, maskPanel, resize);
+                await visible(maskPanel);
+                const [panel, nextRow, title] = await Promise.all([maskRow, heightFeature, background].map(locator => locator.boundingBox()));
+                assert.ok(panel.y + panel.height <= nextRow.y + 1, 'Mask controls must appear between the two feature headings.');
+                assert.equal(await maskRow.evaluate(el => getComputedStyle(el).paddingInlineStart), '54px');
+                assert.ok(panel.x < title.x && (await maskPanel.boundingBox()).x >= title.x);
+                await hidden(download);
+                await hidden(maskRow.getByText('标注背景与镂空区域，避免模型误判'));
+                await hidden(maskRow.getByRole('combobox', { name: '输出蒙版' }));
+                await hidden(maskRow.locator('.daelab-multi-color-mask-v1-count'));
+                const preview = button(maskPanel, '预览遮罩');
+                await visible(preview);
+                await preview.click();
+                await hidden(featureCard.getByText('预览已更新'));
+                await preview.click();
             } else {
-                await checkInsets(featureCard, featureCard, featureTitle, featureCard.locator('.badge-height-add-tier'), resize);
+                await visible(featureCard.locator('.badge-height-add-tier'));
+                await visible(featureEnd);
+                await visible(resize);
+                assert.ok((await resize.boundingBox()).x >= (await heightFeature.boundingBox()).x);
+                await hidden(maskRow);
+                await visible(download);
             }
+            const settings = root.locator('#' + await section.getAttribute('aria-controls'));
+            await visible(settings);
+            assert.ok(await settings.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+            await enabled.press('Space');
+            await hidden(settings);
+            assert.equal(await section.getAttribute('aria-expanded'), 'false');
+            assert.ok(await section.isDisabled());
+            assert.ok(await enabled.evaluate(node => node.matches(':focus-visible')));
+            await enabled.press('Space');
+            await visible(settings);
+            assert.equal(await section.getAttribute('aria-expanded'), 'true');
             await section.hover();
             await checkNativeChrome(page, '徽章 ' + name);
         }
         await hidden(root.locator('.cnl-generation-settings'));
         await reference.press('Enter');
         await visible(reference.and(page.locator('[aria-expanded="false"]')));
+        assert.equal(await heightFeature.getAttribute('aria-expanded'), 'true');
         await checkInsets(referenceCard, referenceCard, reference, reference);
         await checkNativeChrome(page, '徽章收折配置');
 
@@ -395,6 +444,10 @@ async function checkBadgeNativeChrome(page) {
             await assertNoNativeRows(name);
         }
     }
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await openAppMode(page, saved);
+    await stage(page, '效果图生成').click();
+    await visible(heightFeature.and(page.locator('[aria-expanded="true"]')));
     console.log('PASS UI-LINT-04 徽章：宽窄侧栏分区标题、内边距、展开控件及局部修改均符合规格。');
 }
 
@@ -426,7 +479,7 @@ async function checkExhibitionCards(page) {
 
     await stage(page, '效果图生成').click();
     await fold(reference, false);
-    const expandedFeature = root.locator('.cnl-expo-chip-title[aria-expanded="true"]');
+    const expandedFeature = root.locator('.cnl-feature-title[aria-expanded="true"]');
     if (await expandedFeature.count()) await expandedFeature.press('Enter');
     await hidden(expandedFeature);
     for (const [width, height, sidebar] of [[1440, 940, 680], [960, 720, 340]]) {
@@ -487,7 +540,7 @@ async function checkBuildCardOrder(root) {
     await trigger.press('Enter');
     await visible(count);
     await visible(popup.locator('.cnl-generation-choice-group').first());
-    await visible(popup.getByRole('combobox', { name: '质量' }));
+    await visible(popup.getByRole('radiogroup', { name: '质量' }));
     assert.equal(await popup.locator('.cnl-generation-price').count(), 0);
     await visible(price);
     assert.ok(await price.evaluate(output => {
@@ -658,18 +711,18 @@ async function checkFeatureSelection(root) {
     const elements = button(features, '元素参考');
     const visual = control => control.evaluate(el => ({
         background: getComputedStyle(el).backgroundColor,
-        glyph: getComputedStyle(el.querySelector('.cnl-expo-chevron'), '::before').content,
+        glyph: getComputedStyle(el.querySelector('.cnl-feature-chevron'), '::before').content,
     }));
     const neutral = (await visual(template)).background;
     assert.equal((await visual(template)).glyph, '"▸"');
     assert.equal((await visual(elements)).background, neutral, 'Enabled, collapsed features must stay neutral.');
     await template.press('Enter');
-    await template.page().waitForFunction(() => document.querySelector('.cnl-expo-chip-title[aria-expanded="true"]')?.textContent === '提示词模板');
+    await template.page().waitForFunction(() => document.querySelector('.cnl-feature-title[aria-expanded="true"]')?.textContent === '提示词模板');
     assert.equal((await visual(template)).glyph, '"▾"');
     assert.notEqual((await visual(template)).background, neutral, 'The expanded feature must be highlighted.');
     assert.equal((await visual(elements)).background, neutral);
     await template.press('Enter');
-    await template.page().waitForFunction(() => !document.querySelector('.cnl-expo-chip-title[aria-expanded="true"]'));
+    await template.page().waitForFunction(() => !document.querySelector('.cnl-feature-title[aria-expanded="true"]'));
 }
 
 async function checkBadge(page) {
@@ -740,11 +793,88 @@ async function checkBadgeStageTabs(page) {
     console.log('PASS 徽章页签：宽窄侧栏切换和保存重开后，尺寸、间距和字体一致，键盘焦点可见。');
 }
 
+async function checkBadgeImageRemoval(page) {
+    const root = page.getByTestId('linear-widgets');
+    const build = stage(page, '效果图生成');
+    const local = stage(page, '局部修改');
+    const reference = root.locator('.badge-base-original');
+    const editBase = root.locator('.cnl-image-editing .cnl-edit-base-preview:not(.cnl-edit-replacement)');
+    const buildPreview = reference.getByRole('img', { name: '底图' });
+    const localPreview = editBase.locator('canvas');
+    const buildClear = button(reference, '移除');
+    const localClear = button(editBase, '移除');
+    const localRun = button(root, '开始修改');
+    const upload = scope => scope.locator('input[type="file"]').setInputFiles({
+        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+    });
+    const checkEmpty = async (scope, preview, clear) => {
+        await hidden(preview);
+        await visible(scope.getByText(referenceEmptyText, { exact: true }));
+        assert.ok(await clear.isDisabled());
+        assert.equal(await scope.locator('.cnl-reference-filename').textContent(), '');
+    };
+
+    await build.click();
+    const heading = button(reference, '底图选择');
+    if (await heading.getAttribute('aria-expanded') === 'false') await heading.press('Enter');
+    await visible(buildPreview);
+    await local.click();
+    await upload(editBase);
+    await visible(localPreview);
+    for (const [tab, scope, clear] of [[build, reference, buildClear], [local, editBase, localClear]]) {
+        await tab.click();
+        await visible(clear);
+        assert.ok(await clear.isEnabled());
+        assert.ok(await scope.locator('.cnl-reference-toolbar').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    }
+    await localClear.press('Enter');
+    await checkEmpty(editBase, localPreview, localClear);
+    assert.ok(await localRun.isDisabled());
+    assert.ok(await button(editBase, '上传底图').evaluate(node => node.matches(':focus-visible')));
+    await build.click();
+    await visible(buildPreview);
+    await buildClear.press('Enter');
+    await checkEmpty(reference, buildPreview, buildClear);
+    assert.ok(await button(reference, '上传 / 替换图片').evaluate(node => node.matches(':focus-visible')));
+
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await openAppMode(page, saved);
+    await build.click();
+    await checkEmpty(reference, buildPreview, buildClear);
+    await upload(reference);
+    await visible(buildPreview);
+    assert.ok(await buildClear.isEnabled());
+    await local.click();
+    await checkEmpty(editBase, localPreview, localClear);
+    await upload(editBase);
+    await visible(localPreview);
+    assert.ok(await localClear.isEnabled());
+    console.log('PASS 徽章：生成底图与局部修改底图可独立移除，保存重开后保持清空并能重新选图。');
+}
+
 async function checkVerticalFeatures(page, root, theme, themeSwitch, template) {
     const people = root.getByRole('switch', { name: '人物参考启用' });
     const peopleEnabled = await people.isChecked();
     const detail = template.locator('textarea');
-    const value = await detail.inputValue();
+    await hidden(detail);
+    const prompt = root.locator('.cnl-generation-prompt textarea');
+    const generate = button(root, '生成');
+    const savedPrompt = await prompt.inputValue();
+    try {
+        await prompt.fill('短提示词');
+        const short = await prompt.boundingBox();
+        const shortAction = await generate.boundingBox();
+        await prompt.fill('换行测试\n'.repeat(12));
+        const tall = await prompt.boundingBox();
+        const tallAction = await generate.boundingBox();
+        assert.ok(tall.height > short.height);
+        assert.ok(tallAction.y - tall.y > shortAction.y - short.y);
+        assert.equal(await prompt.evaluate(el => getComputedStyle(el).resize), 'none');
+        await prompt.fill('短提示词');
+        assert.ok(Math.abs((await prompt.boundingBox()).height - short.height) <= 1);
+    } finally {
+        await prompt.fill(savedPrompt);
+    }
     const boxes = await Promise.all([people, themeSwitch, theme, template].map(control => control.boundingBox()));
     const [peopleBox, switchBox, titleBox, templateBox] = boxes;
     assert.ok(peopleBox.y < switchBox.y && Math.abs(peopleBox.x - switchBox.x) <= 1);
@@ -767,7 +897,7 @@ async function checkVerticalFeatures(page, root, theme, themeSwitch, template) {
     assert.equal(await themeSwitch.isChecked(), false);
     await themeSwitch.press('Space');
     await visible(template);
-    assert.equal(await detail.inputValue(), value);
+    await hidden(detail);
     await theme.press('Enter');
     await hidden(template);
     assert.equal(await themeSwitch.isChecked(), true);
@@ -837,7 +967,7 @@ async function checkExhibitionV2(page) {
             const handles = [...element.querySelectorAll('.cnl-expo-reference-pair .cnl-preview-resize')];
             const lastHandleBottom = Math.max(...handles.map(handle => handle.getBoundingClientRect().bottom));
             const template = element.querySelector('.gpt-image-preset-selector');
-            const config = bounds('.cnl-expo-chip-title[aria-expanded="true"]');
+            const config = bounds('.cnl-feature-title[aria-expanded="true"]');
             const thumbnails = bounds('.gpt-image-preset-thumbnails');
             const detailBottom = bounds('.cnl-expo-detail-end').bottom;
             const generation = bounds('.cnl-generation-panel');
@@ -890,15 +1020,38 @@ async function checkExhibitionV2(page) {
 
     await tab(labels[1]).click();
     await assertSelected(labels[1]);
-    await checkFullWidthPrimary(root.locator('.cnl-image-editing[data-stage="local"]'), '开始修改');
+    const localEditor = root.locator('.cnl-image-editing[data-stage="local"]');
+    await visible(button(localEditor, '开始修改'));
+    await visible(localEditor.getByRole('combobox', { name: '模型', exact: true }));
+    const localSettings = generationSettings(localEditor);
+    await visible(localSettings);
+    assert.match(await localSettings.getAttribute('aria-label'), /4 张/);
+    await localSettings.click();
+    const localCount = localEditor.getByRole('spinbutton', { name: '张数' });
+    assert.equal(await localCount.getAttribute('max'), '4');
+    await localCount.fill('2');
+    await localCount.press('Enter');
+    assert.match(await localSettings.getAttribute('aria-label'), /2 张/);
+    await localCount.press('Escape');
     await button(root, '图片替换').click();
-    await visible(root.locator('.cnl-edit-replacement'));
+    const replacementEmpty = root.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText });
+    await visible(replacementEmpty);
+    assert.equal(await replacementEmpty.evaluate(node => getComputedStyle(node.parentElement).backgroundImage.startsWith('repeating-conic-gradient')), true);
+    assert.ok(await button(root, '开始修改').isDisabled());
     await root.locator('.cnl-edit-replacement input[type="file"]').setInputFiles({
         name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
     });
     await visible(root.locator('.cnl-edit-replacement-preview img'));
+    await hidden(replacementEmpty);
     await root.getByRole('separator', { name: '调整替换图预览高度' }).press('Home');
     await assertHeight(root.locator('.cnl-edit-replacement-preview'), 96);
+    const replacementClear = button(root.locator('.cnl-edit-replacement'), '移除');
+    await replacementClear.press('Enter');
+    await hidden(root.locator('.cnl-edit-replacement-preview img'));
+    await visible(replacementEmpty);
+    assert.equal(await replacementEmpty.evaluate(node => getComputedStyle(node.parentElement).backgroundImage.startsWith('repeating-conic-gradient')), true);
+    assert.ok(await button(root, '开始修改').isDisabled());
+    assert.ok(await replacementClear.isDisabled());
     await tab(labels[2]).click();
     await assertSelected(labels[2]);
     await visible(stage(page, '识别物体抠图'));
@@ -945,7 +1098,32 @@ async function checkExhibitionV2(page) {
     await tab(labels[3]).click();
     await assertSelected(labels[3]);
     const camera = root.locator('[data-widget-key$=":699:camera_preview"]');
-    await visible(camera.locator('canvas').first());
+    const baseCard = root.locator(':scope > .cnl-expo-camera');
+    const baseHeading = button(baseCard, '转视角底图');
+    const baseFrame = baseCard.locator('.cnl-expo-reference-frame');
+    for (const [width, height, sidebar] of [[800, 720, 312], [1440, 940, 680]]) {
+        await page.setViewportSize({ width, height });
+        await resizeSidebar(page, sidebar);
+        await checkSectionTitle(baseHeading);
+        assert.ok(await baseHeading.evaluate(heading => {
+            const card = heading.parentElement;
+            const bounds = card.getBoundingClientRect();
+            const title = heading.getBoundingClientRect();
+            const style = getComputedStyle(heading);
+            return card.matches('.cnl-expo-original') && card.firstElementChild === heading &&
+                style.borderTopWidth === '0px' && style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                Math.abs(title.left - bounds.left - 13) <= 1 &&
+                Math.abs(bounds.right - title.right - 13) <= 1 &&
+                card.scrollWidth <= card.clientWidth + 1;
+        }), 'The camera reference heading must sit on the outer shared card.');
+        await visible(baseFrame);
+        await baseHeading.press('Enter');
+        await hidden(baseFrame);
+        await visible(camera.locator('canvas').first());
+        assert.ok(await baseHeading.evaluate(heading => heading.matches(':focus-visible')));
+        await baseHeading.press('Enter');
+        await visible(baseFrame);
+    }
     const sceneHandle = camera.getByRole('separator', { name: '调整三维预览高度' });
     const scene = camera.locator('[id^="qwen-multiangle-widget-"]');
     await sceneHandle.press('Home');
@@ -957,6 +1135,59 @@ async function checkExhibitionV2(page) {
     await checkNativeChrome(page, '新版展厅转视角');
     assert.ok(await button(root, '生成视角').isDisabled(), 'An empty angle input must not run.');
     console.log('PASS UI-LINT-04 展厅新版：四页关联、键盘焦点、双图宽窄布局、生成设置与独立工具。');
+    await checkExhibitionMissingEditorAnchors(page, root, tab);
+}
+
+async function checkExhibitionMissingEditorAnchors(page, root, tab) {
+    const data = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    const marker = data.extra.daelabImageEditingV1;
+    const anchorIds = new Set([marker.local, marker.cutout]);
+    const readGraph = () => page.evaluate(() => {
+        const graph = globalThis.comfyAPI.app.app.rootGraph;
+        const marker = graph.extra.daelabImageEditingV1;
+        return {
+            bases: Object.fromEntries(['local', 'cutout'].map(stage => [
+                stage, marker.workspaces[stage].base,
+            ])),
+            references: Object.fromEntries(['local', 'cutout'].map(stage => [
+                stage, graph.getNodeById(marker.sources[stage]).widgets.find(widget => widget.name === 'image').value,
+            ])),
+        };
+    });
+    const snapshot = await readGraph();
+    data.nodes = data.nodes.filter(node => !anchorIds.has(node.id));
+    await openAppMode(page, data);
+    await tab('局部修改').click();
+    await visible(root.getByRole('heading', { name: '选择修改位置' }));
+    await root.locator('.cnl-edit-base-preview input[type="file"]').first().setInputFiles({
+        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+    });
+    await visible(root.locator('.cnl-edit-base-frame canvas'));
+    await tab('元素抠图').click();
+    await visible(root.getByRole('tablist', { name: '抠图方式' }));
+    await visible(root.locator('.cnl-edit-base-frame canvas'));
+    const restored = await readGraph();
+    assert.ok(restored.bases.local.filename === uploadedName, 'The independent local editor must still accept an image.');
+    assert.deepEqual(restored.bases.cutout, snapshot.bases.cutout, 'The saved cutout image must survive recovery.');
+    assert.deepEqual(restored.references, snapshot.references, 'Editor recovery must preserve the build reference images.');
+    const clearBase = button(root.locator('.cnl-edit-base-preview').first(), '移除');
+    for (const [stageName, label] of [['cutout', '元素抠图'], ['local', '局部修改']]) {
+        await tab(label).click();
+        await clearBase.press('Enter');
+        await hidden(root.locator('.cnl-edit-base-frame canvas'));
+        await visible(root.locator('.cnl-edit-base-frame .cnl-reference-empty').filter({ hasText: referenceEmptyText }));
+        assert.ok(await clearBase.isDisabled());
+        assert.equal((await readGraph()).bases[stageName], null);
+    }
+    const cleared = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await openAppMode(page, cleared);
+    for (const label of ['局部修改', '元素抠图']) {
+        await tab(label).click();
+        await visible(root.locator('.cnl-edit-base-frame .cnl-reference-empty').filter({ hasText: referenceEmptyText }));
+        assert.ok(await clearBase.isDisabled());
+    }
+    assert.deepEqual((await readGraph()).references, snapshot.references, 'Clearing an editor image must preserve the build references.');
+    console.log('PASS 展厅新版：底图辅助节点缺失时，局部修改和元素抠图仍能打开并保留各自的底图。');
 }
 
 async function checkLocalMaskToolbar(page, workflow, name) {
@@ -966,6 +1197,35 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     const editor = page.locator('.cnl-image-editing[data-stage="local"]');
     const bar = editor.locator('.cnl-edit-method-bar');
     const methods = bar.getByRole('group', { name: '遮罩方式' });
+    const position = editor.getByRole('group', { name: '位置选择' });
+    const editOptions = editor.getByRole('group', { name: '修改方式' });
+    const semantic = button(editOptions, '语义描述');
+    const replace = button(editOptions, '图片替换');
+    const material = button(editOptions, '材质替换');
+    const materialList = editor.getByRole('listbox', { name: '替换材质' });
+    const materialOptions = materialList.getByRole('option');
+    const checkEditSegments = async expectedCount => {
+        const metrics = group => group.evaluate(node => {
+            const bounds = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            const buttons = [...node.querySelectorAll('button:not([hidden])')];
+            const widths = buttons.map(button => button.getBoundingClientRect().width);
+            return {
+                style: [style.backgroundColor, style.borderRadius, style.columnGap],
+                count: buttons.length,
+                fits: node.scrollWidth <= node.clientWidth + 1 && buttons.every(button => {
+                    const rect = button.getBoundingClientRect();
+                    return rect.left >= bounds.left && rect.right <= bounds.right &&
+                        getComputedStyle(button).borderInlineStartWidth === '0px' &&
+                        Math.abs(rect.width - widths[0]) <= 1;
+                }),
+                selected: buttons.filter(button => button.getAttribute('aria-pressed') === 'true').length,
+            };
+        });
+        const [target, reference] = await Promise.all([metrics(editOptions), metrics(position)]);
+        assert.deepEqual(target.style, reference.style);
+        assert.ok(target.fits && target.count === expectedCount && target.selected === 1);
+    };
     const color = button(methods, '颜色');
     const polygon = button(methods, '多边形');
     const preview = button(bar, '预览遮罩');
@@ -995,7 +1255,44 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     for (const [width, height, sidebar] of [[1440, 940, 680], [960, 720, 340]]) {
         await page.setViewportSize({ width, height });
         await resizeSidebar(page, sidebar);
-        await checkFullWidthPrimary(editor, '开始修改');
+        await visible(generationSettings(editor));
+        await checkEditSegments(3);
+        await replace.press('Enter');
+        await visible(editor.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText }));
+        assert.ok(await button(editor, '开始修改').isDisabled());
+        await pressed(replace, true);
+        assert.ok(await replace.evaluate(node => node.matches(':focus-visible')));
+        await material.click();
+        await visible(materialList);
+        await visible(materialOptions.first());
+        await pressed(material, true);
+        assert.equal(await materialOptions.first().textContent(), '烤漆');
+        assert.equal(await materialOptions.first().getAttribute('aria-selected'), 'true');
+        assert.ok(await materialList.evaluate(list => {
+            const options = [...list.children];
+            const first = options[0].getBoundingClientRect();
+            return getComputedStyle(list).overflowX === 'auto' && options.every((option, index) => {
+                const rect = option.getBoundingClientRect();
+                return Math.abs(rect.top - first.top) <= 1 &&
+                    getComputedStyle(option).borderTopWidth === '0px' &&
+                    (!index || rect.left >= options[index - 1].getBoundingClientRect().right);
+            });
+        }), 'Material options must form one horizontal rail without individual borders.');
+        if (sidebar === 340) {
+            const scroll = () => materialList.evaluate(list => list.scrollLeft);
+            await materialList.evaluate(list => {
+                if (list.scrollWidth <= list.clientWidth) throw new Error('The narrow material rail must scroll.');
+                list.scrollLeft = 0;
+                list.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, cancelable: true }));
+            });
+            assert.ok(await scroll() > 0, 'Scrolling backward at the start must wrap to the end.');
+            await materialList.evaluate(list => list.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true })));
+            assert.equal(await scroll(), 0, 'Scrolling forward at the end must wrap to the start.');
+            assert.equal(await materialOptions.first().getAttribute('aria-selected'), 'true');
+        }
+        await semantic.click();
+        await visible(editor.getByRole('textbox', { name: '修改描述' }));
+        await checkEditSegments(3);
         for (const method of [color, polygon]) {
             await method.click();
             const [bounds, choices, previewBox, brushBox] = await Promise.all(
@@ -1061,6 +1358,8 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await pressed(preview, false);
     assert.ok(await preview.evaluate(element => element === document.activeElement));
     await button(editor, '标注').click();
+    await checkEditSegments(1);
+    await pressed(semantic, true);
     await hidden(methods);
     await hidden(preview);
     await hidden(brush);
@@ -1094,6 +1393,15 @@ async function checkLocalMaskToolbar(page, workflow, name) {
         await visible(editor);
         await pressed(polygon, true);
     }
+    await material.click();
+    await materialOptions.first().press('ArrowLeft');
+    assert.equal(await materialOptions.last().getAttribute('aria-selected'), 'true');
+    await materialOptions.last().press('ArrowRight');
+    assert.equal(await materialOptions.first().getAttribute('aria-selected'), 'true');
+    await materialOptions.first().press('ArrowRight');
+    assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
+    assert.ok(await materialOptions.nth(1).evaluate(node => node.matches(':focus-visible')));
+    await replace.click();
     const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
     await toggleAppMode(page);
     await hidden(editor);
@@ -1102,6 +1410,13 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await visible(canvas);
     await assertHeight(frame, 126);
     await pressed(polygon, true);
+    await pressed(replace, true);
+    await visible(editor.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText }));
+    assert.ok(await button(editor, '开始修改').isDisabled());
+    await checkEditSegments(3);
+    await material.click();
+    assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
+    assert.equal(await materialList.locator('[aria-selected="true"]').count(), 1);
     await preview.press('Enter');
     assert.deepEqual(await maskPixels(), [dark, polygonStroke]);
     await color.click();
@@ -1127,16 +1442,16 @@ async function checkColorGroupList(page, data, name) {
         await page.setViewportSize({ width, height });
         await resizeSidebar(page, sidebar);
         assert.ok(await list.evaluate(element => {
-            const style = getComputedStyle(element);
-            const options = [...element.children];
-            return style.borderInlineStartWidth === '1px' && element.scrollWidth <= element.clientWidth + 1 &&
-                options.every((option, index) => {
-                    const row = getComputedStyle(option);
-                    return row.borderInlineStartWidth === '0px' && row.borderBlockStartWidth === (index ? '1px' : '0px') &&
-                        option.scrollWidth <= option.clientWidth + 1 && (!index ||
-                            Math.abs(option.getBoundingClientRect().top - options[index - 1].getBoundingClientRect().bottom) <= 1);
-                });
-        }), 'The color groups must form one continuous list without width overflow.');
+            const panel = element.closest('.dae-mask-group-panel');
+            return panel && panel.scrollWidth <= panel.clientWidth + 1 && [...element.children].every(option => {
+                const bounds = option.getBoundingClientRect();
+                return option.matches('.dae-mask-group-row') && option.scrollWidth <= option.clientWidth + 1 &&
+                    [...option.querySelectorAll('input')].every(control => {
+                        const rect = control.getBoundingClientRect();
+                        return rect.left >= bounds.left && rect.right <= bounds.right;
+                    });
+            });
+        }), 'Shared color rows and controls must fit within the panel.');
     }
 
     const third = list.getByRole('option', { name: '颜色 3', exact: true });
@@ -1166,7 +1481,7 @@ async function checkColorGroupList(page, data, name) {
     assert.equal(await threshold.inputValue(), '47');
     assert.ok(await third.getByRole('switch').isChecked());
     await stage(page, '效果图生成').click();
-    console.log('PASS ' + name + '：颜色组连续列表、行选中、编辑及重载。');
+    console.log('PASS ' + name + '：共用颜色组列表、行选中、编辑及重载。');
 }
 
 async function checkResultGallery(page, source, badge) {
@@ -1278,7 +1593,7 @@ async function checkResultGallery(page, source, badge) {
     assert.ok(await checkInput('local', camera ?? build));
     await button(root, '图片替换').click();
     await select(cutout ?? edit);
-    await preview.dragTo(root.locator('.cnl-edit-replacement'));
+    await preview.dragTo(root.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText }));
     await visible(root.locator('.cnl-edit-replacement-preview img'));
     assert.ok(await checkInput('local', cutout ?? edit, 'replacement'));
 
@@ -1365,6 +1680,7 @@ async function lint() {
         if (process.argv.includes('--badge-tabs')) {
             await openAppMode(page, badgeWorkflow);
             await checkBadgeStageTabs(page);
+            await checkBadgeImageRemoval(page);
             assert.equal(submissions, 0, 'UI lint must not attempt generation.');
             return;
         }

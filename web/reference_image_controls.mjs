@@ -2,6 +2,8 @@ import { badgeText } from './badge_ui_text.mjs?v=20261119-zh-controls';
 import { buildImageViewPath, normalizeImageSelection } from './app_mode_load_image_preview_model.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 
+export const REFERENCE_IMAGE_EMPTY_TEXT = '拖入或从上方选项按钮上传参考图';
+
 function referenceImageIcon(make, button, parent, label, icon, action) {
     const control = button('', parent, action);
     control.className = 'cnl-reference-action';
@@ -15,7 +17,7 @@ function referenceImageIcon(make, button, parent, label, icon, action) {
 }
 
 export function createReferenceImageToolbar({ make, button, parent, onBrowse, onUpload, onDownload, onClear }) {
-    const styleURL = new URL('./reference_image_controls.css?v=compact-reference', import.meta.url).href;
+    const styleURL = new URL('./reference_image_controls.css?v=reference-empty-state', import.meta.url).href;
     if (![...document.querySelectorAll('link[rel="stylesheet"]')].some(link => link.href === styleURL)) {
         const style = document.createElement('link');
         style.rel = 'stylesheet';

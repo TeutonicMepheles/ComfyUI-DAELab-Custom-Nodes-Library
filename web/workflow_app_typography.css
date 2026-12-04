@@ -1,4 +1,4 @@
-:is([data-cnl-expo-build],[data-badge-ui="87"],.cnl-generation-ui,.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results) {
+:is([data-cnl-expo-build],[data-badge-ui="87"],.cnl-generation-ui,.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-expo-camera) {
     --cnl-app-font:'DAELab PuHuiTi 3','Microsoft YaHei',sans-serif;
     --cnl-app-body-size:14px;
     --cnl-app-title-size:16px;

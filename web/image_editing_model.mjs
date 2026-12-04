@@ -3,6 +3,14 @@ import { normalizeImageSelection } from './app_mode_load_image_preview_model.mjs
 export const REGION_KEY = 'daelabImageEditingV1';
 export const BUILD_RESULTS_CHANGED = 'daelab:exhibition-build-results';
 export const OUTPUT_ID = '90';
+export const EXHIBITION_EDIT_MAX = 4;
+
+export function editOutputIds(count) {
+    if (!Number.isInteger(count) || count < 1 || count > EXHIBITION_EDIT_MAX) {
+        throw new Error('局部修改张数必须为 1–4 张。');
+    }
+    return Array.from({length: count}, (_, index) => String(Number(OUTPUT_ID) + index));
+}
 export const DEFAULT_POLYGON = [[.5,.32],[.65,.62],[.35,.62]];
 const RMBG_FILES = Object.freeze({
     'RMBG-2.0':['config.json','model.safetensors','birefnet.py','BiRefNet_config.py'],
@@ -89,7 +97,7 @@ function finishPrompt(output, image, prefix) {
     return output;
 }
 
-export function compileEdit({ base, draft, width, height, mask, guide, profile, seed }) {
+export function compileEdit({ base, draft, width, height, mask, guide, profile, seed, quality, additionalText = '', count = 1 }) {
     const { position, edit } = draft;
     if (!EDIT_MODES[position]?.includes(edit)) throw new Error('此位置选择方式不支持该修改方式。');
     if (!profile) throw new Error('此阶段没有可用的图像编辑模型。');
@@ -100,6 +108,10 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
         throw new Error('底图尺寸无效。');
     }
     const description = String(draft.text ?? '').trim();
+    const details = String(additionalText).trim();
+    if (quality !== undefined && !profile.parameters.quality.values.includes(quality)) {
+        throw new Error('此模型不支持所选质量。');
+    }
     const common = '保持图一的构图、透视、文字和未要求修改的内容。';
     const hasMask = position === 'mask';
     const references = { [reference(1)]: image };
@@ -109,11 +121,11 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
     if (edit === 'replace') {
         references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });
         references[reference(3)] = addNode(output, '4', 'LoadImage', { image: imageWidgetValue(draft.replacement) });
-        prompt = '图一是原图。图二中的红色覆盖区指示修改位置，图三是替换素材。按图一的透视、比例和光线在该位置重绘图三所示的对象，不保留图二的覆盖色。' + common;
+        prompt = '图一是原图。图二中的红色覆盖区指示修改位置，图三是替换素材。按图一的透视、比例和光线在该位置重绘图三所示的对象，不保留图二的覆盖色。' + common + (details ? '\n' + details : '');
     } else if (edit === 'material') {
         if (!draft.material) throw new Error('请选择材质。');
         prompt = addNode(output, '5', 'GPTImage2MaterialPrompt', {
-            material_id: draft.material, base_prompt: '修改选区内的表面材质。' + common, additional_details: '',
+            material_id: draft.material, base_prompt: '修改选区内的表面材质。' + common, additional_details: details,
         });
     } else {
         if (!description) throw new Error('请输入修改描述。');
@@ -129,13 +141,20 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
         ...references,
     };
     if (hasMask && edit !== 'replace') inputs[fields.mask] = maskRef;
-    let result = addNode(output, '6', 'OpenAIGPTImageNodeV2', inputs);
-    if (hasMask) {
-        // Bilinear interpolation keeps normalized pixels in range for the strict composite.
-        const candidate = addNode(output, '7', 'ImageScale', { image: result, upscale_method: 'bilinear', width, height, crop: 'disabled' });
-        result = addNode(output, '8', 'BadgeDeterministicComposite', { previous_master: image, edit_candidate: candidate, edit_mask: maskRef });
+    if (quality !== undefined) inputs[fields.quality] = quality;
+    const outputs = editOutputIds(count);
+    for (const [index, outputId] of outputs.entries()) {
+        const suffix = index ? '_' + index : '';
+        const generation = { ...inputs, [fields.seed]: (seed + index) & 0x7fffffff };
+        let result = addNode(output, '6' + suffix, 'OpenAIGPTImageNodeV2', generation);
+        if (hasMask) {
+            // Each candidate is aligned to the base dimensions before compositing.
+            const candidate = addNode(output, '7' + suffix, 'ImageScale', { image: result, upscale_method: 'bilinear', width, height, crop: 'disabled' });
+            result = addNode(output, '8' + suffix, 'BadgeDeterministicComposite', { previous_master: image, edit_candidate: candidate, edit_mask: maskRef });
+        }
+        addNode(output, outputId, 'SaveImage', { images: result, filename_prefix: 'DAELab/LocalEdit' });
     }
-    return finishPrompt(output, result, 'DAELab/LocalEdit');
+    return output;
 }
 
 export function compileCutout({ base, mode, model, draft, width, height }) {

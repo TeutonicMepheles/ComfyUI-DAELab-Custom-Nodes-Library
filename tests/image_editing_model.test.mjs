@@ -34,7 +34,7 @@ const profile = {
     },
     parameters: {
         count:{default:1}, size:{default:'auto'}, width:{default:1024}, height:{default:1024},
-        background:{default:'auto'}, quality:{default:'medium'}, complexity:{default:'high'},
+        background:{default:'auto'}, quality:{default:'medium',values:['low','medium','high']}, complexity:{default:'high'},
     },
 };
 const graph = draft => compileEdit({base,mask,guide,...dimensions,draft,profile,seed:1});
@@ -68,6 +68,32 @@ test('local edit dependencies contain a single send and keep the final output is
     assert.equal(semantic['1058'],undefined);
     const material = graph({...draft,edit:'material',material:'烤漆'});
     assert.deepEqual(material['6'].inputs.prompt,['5',0]);
+});
+
+test('exhibition local editing saves four independent results with the selected quality', () => {
+    const draft = {...defaultDraft(), edit:'replace', replacement};
+    const compile = options => compileEdit({base,mask,guide,...dimensions,draft,profile,seed:7,count:4,quality:'high',...options});
+    const output = compile({});
+    const calls = Object.values(output).filter(node => node.class_type === 'OpenAIGPTImageNodeV2');
+    assert.deepEqual(calls.map(node => node.inputs.seed), [7,8,9,10]);
+    for (const { inputs } of calls) {
+        assert.equal(inputs.model, profile.provider);
+        assert.equal(inputs['model.quality'], 'high');
+        assert.equal(inputs.n, 1);
+        assert.equal(inputs['model.mask'], undefined);
+        assert.deepEqual(inputs['model.images.image_3'], ['4',0]);
+    }
+    assert.deepEqual(['90','91','92','93'].map(id => output[id].inputs.images[0]), ['8','8_1','8_2','8_3']);
+    assert.match(compile({additionalText:'保留窗框'})['6'].inputs.prompt, /保留窗框/);
+    assert.equal(compile({draft:{...draft,edit:'material',material:'烤漆'}})['5'].inputs.additional_details, '');
+    assert.throws(() => compile({draft:{...draft,edit:'semantic',text:'  '}}), /请输入修改描述/);
+    assert.throws(() => compile({quality:'unknown'}), /不支持所选质量/);
+    for (const count of [1,2,3]) {
+        const selected = Object.values(compile({count}));
+        assert.equal(selected.filter(node => node.class_type === 'OpenAIGPTImageNodeV2').length, count);
+        assert.equal(selected.filter(node => node.class_type === 'SaveImage').length, count);
+    }
+    for (const count of [0,5,2.5]) assert.throws(() => compile({count}), /张数必须为 1–4 张/);
 });
 
 test('image replacement uses separate guides and composites only inside the mask', () => {

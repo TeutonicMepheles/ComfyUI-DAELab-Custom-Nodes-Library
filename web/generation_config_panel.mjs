@@ -13,7 +13,7 @@ function ensureStyles() {
         palette.textContent = '.cnl-generation-ui {' + BADGE_APP_PALETTE + '}';
         document.head.append(palette);
     }
-    for (const path of ['./vendor/generation-ui-shared/creative_theme.css', './generation_config_panel.css?v=20261202-section-layout']) {
+    for (const path of ['./vendor/generation-ui-shared/creative_theme.css', './generation_config_panel.css?v=20261204-quality-row-capabilities']) {
         const href = new URL(path, import.meta.url).href;
         if ([...document.querySelectorAll('link[rel="stylesheet"]')].some(link => link.href === href)) continue;
         const link = document.createElement('link');
@@ -24,7 +24,7 @@ function ensureStyles() {
 }
 
 export function createGenerationConfigPanel({
-    instanceId, stage, labels, capabilities, config, fold, prompt, settingsExtra, sizeSummary, modeSummary, pricing, onChange, onGenerate,
+    instanceId, stage, labels, capabilities, config, fold, prompt, compact = Boolean(prompt), settingsExtra, sizeSummary, modeSummary, pricing, onChange, onGenerate, onStop,
 }) {
     ensureStyles();
     const id = 'cnl-generation-' + instanceId + '-' + stage + '-' + (++mountSequence);
@@ -44,8 +44,8 @@ export function createGenerationConfigPanel({
     const heading = make('div', '', element, 'cnl-generation-heading');
     heading.id = id + '-heading';
     element.setAttribute('aria-labelledby', heading.id);
-    heading.hidden = Boolean(prompt);
-    if (prompt) element.dataset.compactGeneration = '';
+    heading.hidden = compact;
+    if (compact) element.dataset.compactGeneration = '';
     const title = make(fold ? 'button' : 'strong', labels.heading, heading);
     if (fold) {
         title.type = 'button';
@@ -70,11 +70,16 @@ export function createGenerationConfigPanel({
         content.append(prompt.element);
     }
     const actionRow = make('div', '', content, 'cnl-generation-actions');
-    const settings = prompt && make('div', '', content, 'cnl-generation-settings');
+    const settings = compact && make('div', '', content, 'cnl-generation-settings');
     const settingsFields = settings && make('div', '', settings, 'cnl-generation-settings-fields');
-    if (settingsExtra) settings.prepend(settingsExtra);
-    const countRow = settings && make('div', '', settingsFields, 'cnl-generation-settings-count');
+    const settingsTop = settings && capabilities.some(field => field.action || field.key === 'quality') &&
+        make('div', '', settingsFields, 'cnl-generation-settings-top');
+    const countRow = settingsTop && capabilities.some(field => field.action) &&
+        make('div', '', settingsTop, 'cnl-generation-settings-count');
+    const qualityRow = settingsTop && capabilities.some(field => field.key === 'quality') &&
+        make('div', '', settingsTop, 'cnl-generation-fields');
     const body = make('div', '', settingsFields || content, 'cnl-generation-fields');
+    if (settingsExtra) settings.append(settingsExtra);
     let settingsButton, settingsLabel;
     const qualityField = capabilities.find(field => field.key === 'quality');
     if (settings) {
@@ -309,32 +314,68 @@ export function createGenerationConfigPanel({
         const group = make('div', '', parent, 'cnl-generation-choice-group');
         make('span', field.label, group);
         const row = make('div', '', group, 'cnl-generation-choices');
-        row.dataset.choiceKind = field.kind ?? '';
-        row.setAttribute('role', 'group');
+        row.dataset.choiceKind = field.kind ?? field.key ?? '';
+        row.setAttribute('role', 'radiogroup');
         row.setAttribute('aria-label', field.label);
-        const updateOptions = field.options.map(option => {
-            const control = make('button', option.label, row);
-            control.type = 'button';
-            if (option.aspect) {
-                const icon = document.createElement('span');
-                icon.className = 'cnl-generation-ratio';
-                icon.setAttribute('aria-hidden', 'true');
-                const [w, h] = option.aspect.split(':').map(Number);
-                icon.style.width = (20 * Math.min(1, w / h)) + 'px';
-                icon.style.height = (20 * Math.min(1, h / w)) + 'px';
-                control.prepend(icon);
+        let controls = [], signature;
+        function build(options) {
+            row.replaceChildren();
+            controls = options.map(option => {
+                const control = make('button', option.label, row);
+                control.type = 'button';
+                control.setAttribute('role', 'radio');
+                if (option.aspect) {
+                    const slot = document.createElement('span');
+                    slot.className = 'cnl-generation-ratio-slot';
+                    const icon = make('span', '', slot, 'cnl-generation-ratio');
+                    slot.setAttribute('aria-hidden', 'true');
+                    const [w, h] = option.aspect.split(':').map(Number);
+                    icon.style.width = (20 * Math.min(1, w / h)) + 'px';
+                    icon.style.height = (20 * Math.min(1, h / w)) + 'px';
+                    control.prepend(slot);
+                }
+                control.onclick = () => apply(option.patch(config));
+                return { control, option };
+            });
+        }
+        row.onkeydown = event => {
+            const enabled = controls.map(item => item.control).filter(control => !control.hidden && !control.disabled);
+            const index = enabled.indexOf(event.target);
+            const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+            if (index < 0 || !step) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const next = enabled[(index + step + enabled.length) % enabled.length];
+            next.focus();
+            next.click();
+        };
+        if (!field.key) build(field.options);
+        return locked => {
+            if (field.key === 'quality') {
+                const values = field.options(config);
+                const nextSignature = JSON.stringify(values);
+                if (signature !== nextSignature) {
+                    signature = nextSignature;
+                    build(values.map(([value, label]) => ({
+                        label, selected: config => config.quality === value,
+                        patch: () => ({ quality: value }),
+                    })));
+                }
             }
-            control.onclick = () => apply(option.patch(config));
-            releases.push(bindCreativeButton(control));
-            return locked => {
+            group.hidden = !controls.length || Boolean(field.hidden?.(config));
+            let first, selected;
+            for (const { control, option } of controls) {
                 control.hidden = Boolean(option.hidden?.(config));
                 control.disabled = locked || Boolean(option.disabled?.(config));
-                control.setAttribute('aria-pressed', String(option.selected(config)));
-            };
-        });
-        return locked => {
-            group.hidden = Boolean(field.hidden?.(config));
-            for (const update of updateOptions) update(locked);
+                const checked = Boolean(option.selected(config)) && !control.hidden;
+                control.setAttribute('aria-checked', String(checked));
+                control.tabIndex = -1;
+                if (!control.disabled && !control.hidden) {
+                    first ??= control;
+                    if (checked) selected = control;
+                }
+            }
+            if (selected || first) (selected ?? first).tabIndex = 0;
         };
     }
 
@@ -342,15 +383,16 @@ export function createGenerationConfigPanel({
     for (const field of capabilities) {
         const parent = field.external
             ? (modelControl ??= make('div', '', heading, 'cnl-generation-model cnl-generation-ui'))
-            : field.key === 'model' ? (settings ? actionRow : heading) : field.action ? (countRow || actionRow) : body;
-        if (field.type === 'choices') renderers.push(choices(field, parent));
+            : field.key === 'model' ? (settings ? actionRow : heading) : field.action ? (countRow || actionRow)
+                : field.key === 'quality' && qualityRow ? qualityRow : body;
+        if (field.type === 'choices' || field.key === 'quality') renderers.push(choices(field, parent));
         else renderers.push(field.type === 'number' ? numeric(field, parent) : select(field, parent));
     }
     const submitGroup = settings ? make('div', '', actionRow, 'cnl-generation-submit-group') : actionRow;
     const price = pricing && make('output', '', submitGroup, 'cnl-generation-price');
     if (price) {
         price.id = id + '-price';
-        price.setAttribute('aria-label', '本批初次生成预计积分');
+        price.setAttribute('aria-label', pricing.label ?? '本批初次生成预计积分');
     }
     const settingsNote = settings && make('p', '', settingsFields, 'cnl-generation-status');
     settingsNote?.setAttribute('role', 'status');
@@ -362,10 +404,20 @@ export function createGenerationConfigPanel({
     });
     const button = make('button', labels.generate, submitGroup, 'cnl-generation-submit');
     button.type = 'button';
+    button.dataset.cnlRunAction = 'start';
     button.setAttribute('aria-describedby', price ? price.id + ' ' + status.id : status.id);
+    const stop = onStop && make('button', labels.stop, submitGroup, 'cnl-generation-submit');
+    let returnFocus = false;
+    if (stop) {
+        stop.type = 'button';
+        stop.dataset.cnlRunAction = 'stop';
+        stop.setAttribute('aria-describedby', status.id);
+        stop.onclick = onStop;
+        releases.push(bindCreativeButton(stop));
+    }
     const missingRequiredPrompt = () => Boolean(state.promptRequired && prompt && !prompt.input.value.trim());
     button.onclick = () => {
-        if (pending || disposed || state.busy || state.disabled) return;
+        if (pending || disposed || state.busy || state.disabled || state.actionDisabled) return;
         if (missingRequiredPrompt()) { render(); return; }
         for (const { input, commit } of drafts) {
             if (!commit()) {
@@ -437,7 +489,20 @@ export function createGenerationConfigPanel({
         for (const update of renderers) update(locked);
         const promptMissing = missingRequiredPrompt();
         button.toggleAttribute('data-required-prompt-missing', promptMissing);
-        button.disabled = locked || promptMissing || Boolean(invalid && ![...drafts].some(draft => draft.dirty()));
+        button.disabled = locked || Boolean(state.actionDisabled) || promptMissing || Boolean(invalid && ![...drafts].some(draft => draft.dirty()));
+        if (stop) {
+            const focusStop = state.busy && button === document.activeElement;
+            returnFocus ||= stop === document.activeElement && !state.busy;
+            stop.hidden = !state.busy;
+            stop.disabled = Boolean(state.stopping);
+            stop.textContent = state.stopping ? labels.stopping : labels.stop;
+            button.hidden = Boolean(state.busy);
+            if (focusStop) stop.focus({ preventScroll: true });
+            if (returnFocus && !button.disabled) {
+                returnFocus = false;
+                button.focus({ preventScroll: true });
+            }
+        }
         const actionLabel = pending || state.busy ? labels.busy : labels.generate;
         if (button.textContent !== actionLabel) button.textContent = actionLabel;
         const message = error || state.message || '';

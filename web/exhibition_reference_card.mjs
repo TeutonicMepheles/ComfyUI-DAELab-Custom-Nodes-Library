@@ -2,7 +2,7 @@ import { buildImageViewPath, normalizeImageSelection } from './app_mode_load_ima
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { localImageFromDrop } from './badge_image_drop_87.mjs';
 import { imageWidgetValue, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
+import { createReferenceImageGallery, createReferenceImageToolbar, REFERENCE_IMAGE_EMPTY_TEXT } from './reference_image_controls.mjs?v=reference-empty-state';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { attachPreviewResize } from './preview_resize.mjs';
 
@@ -44,14 +44,18 @@ export function createReferenceImageCard({
     const toolbar = createReferenceImageToolbar({
         make, button, parent: actions, onBrowse: () => gallery.open(),
         onUpload: () => file.click(), onDownload: allowDownload ? downloadImage : null,
-        onClear: allowClear ? () => selectImage('') : null,
+        onClear: allowClear ? () => {
+            selectImage('');
+            toolbar.upload.focus({ preventScroll: true });
+        } : null,
     });
     const { browse, upload, filename, download, clear } = toolbar;
     const frame = make('div', '', body);
-    frame.className = `${classPrefix}-reference-frame`;
+    frame.className = `${classPrefix}-reference-frame cnl-reference-frame`;
     const preview = make('img', '', frame);
     preview.alt = imageLabel;
     const missing = make('span', '', frame);
+    missing.className = 'cnl-reference-empty';
     const resize = previewHeight && attachPreviewResize(frame, {
         label: '调整' + imageLabel + '预览高度', live: available, setting: previewHeight,
     });
@@ -155,7 +159,7 @@ export function createReferenceImageCard({
         const fullName = selection ? [selection.subfolder, name].filter(Boolean).join('/') : '';
         if (filename.textContent !== name) filename.textContent = name;
         if (filename.title !== fullName) filename.title = fullName;
-        const emptyMessage = selection ? `无法显示${imageLabel}` : `尚未上传${imageLabel}`;
+        const emptyMessage = selection ? `无法显示${imageLabel}` : REFERENCE_IMAGE_EMPTY_TEXT;
         if (missing.textContent !== emptyMessage) missing.textContent = emptyMessage;
         const url = selection ? imageURL(buildImageViewPath(selection)) : '';
         if ((preview.getAttribute('src') ?? '') !== url) {

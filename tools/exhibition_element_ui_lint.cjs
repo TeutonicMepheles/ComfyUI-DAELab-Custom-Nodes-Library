@@ -92,11 +92,15 @@ async function checkCutoutModel(editor, name, description) {
 }
 
 async function checkSamMarkActions(editor, mode) {
-    const methods = editor.getByRole('group', { name: 'SAM3 物体选取' });
+    const methods = editor.getByRole('tablist', { name: 'SAM3 物体选取' });
     const actions = editor.getByRole('group', { name: '标记操作' });
-    const selected = button(methods, mode);
+    const selected = methods.getByRole('tab', { name: mode, exact: true });
+    assert.ok(await methods.evaluate(group =>
+        group.matches('.cnl-edit-method-choices') && group.scrollWidth <= group.clientWidth + 1 &&
+        [...group.querySelectorAll('[role="tab"]')].every(tab => getComputedStyle(tab).borderTopWidth === '0px')),
+    'SAM3 selection must use a shared tray with borderless tabs.');
     await visible(actions);
-    assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+    assert.equal(await selected.getAttribute('aria-selected'), 'true');
     const method = await selected.boundingBox();
     const actionBar = await actions.boundingBox();
     assert.ok(actionBar.y >= method.y + method.height, 'Mark actions must sit below the selection methods.');
@@ -1089,7 +1093,7 @@ async function checkExhibitionV2(page) {
         selection.end.every(value => Math.abs(value - .8) < .02), 'SAM3 selection must follow the resized image.');
     await button(markActions, '撤销标记').press('Enter');
     assert.equal((await readMarks('boxes')).length, 0);
-    await button(cutoutEditor, '点选').click();
+    await cutoutEditor.getByRole('tab', { name: '点选', exact: true }).click();
     await checkSamMarkActions(cutoutEditor, '点选');
     await cutoutCanvas.click({ modifiers: ['Shift'] });
     assert.equal((await readMarks('points'))[0]?.negative, true);

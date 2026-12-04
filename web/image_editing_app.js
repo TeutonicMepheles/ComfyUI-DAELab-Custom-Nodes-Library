@@ -558,9 +558,18 @@ function mount(graph, root, stage, marker) {
         return { group, ...controls };
     }
 
-    const samTools = cutout ? toggleRow(selection,'SAM3 物体选取',[['bbox','框选'],['interactive','点选']],()=>draft().sam.mode,value=>{draft().sam.mode=value;}) : null;
+    const samTools = cutout ? toggleRow(selection,'SAM3 物体选取',[['bbox','框选'],['interactive','点选']],()=>draft().sam.mode,value=>{draft().sam.mode=value;},true) : null;
+    samTools?.row.classList.add('cnl-edit-method-choices');
     const drawingTools = element('div',methodSettings ?? selection,null,'cnl-edit-drawing-tools');
     if (cutout) drawingTools.classList.add('cnl-edit-sam-actions');
+    if (samTools) {
+        drawingTools.id = 'cnl-sam-mark-tools-' + crypto.randomUUID();
+        drawingTools.setAttribute('role','tabpanel');
+        for (const [value, control] of samTools.buttons) {
+            control.id = drawingTools.id + '-' + value;
+            control.setAttribute('aria-controls',drawingTools.id);
+        }
+    }
     const negativeHint = samTools && element('span',drawingTools,'按住 Shift 键添加排除点','cnl-edit-hint');
     const brush = !cutout && button(drawingTools,'补绘画笔',()=>{
         tool = tool === 'brush' && !previewingMask ? '' : 'brush';
@@ -796,6 +805,8 @@ function mount(graph, root, stage, marker) {
         baseFrame.classList.toggle('cnl-reference-frame', !baseEmpty.hidden);
         selection.hidden = cutout && (!sam || !loaded);
         mode?.refresh();scope?.refresh();maskTabs?.refresh();editTabs?.refresh();samTools?.refresh();
+        const activeSam = samTools?.buttons.find(([value]) => value === item.sam.mode)?.[1];
+        if (activeSam) drawingTools.setAttribute('aria-labelledby', activeSam.id);
         if (positionTools) {
             methodBar.hidden = !mask;
             methodSettings.toggleAttribute('data-annotation', annotation);
@@ -1134,7 +1145,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup,.cnl-expo-camera {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-brush-layout',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-segmented-controls',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=shared-camera-reference',import.meta.url).href;
         const font=element('link',document.head);

@@ -33,9 +33,9 @@ def image_stage(*, maximum=8, qualities=None, sizes=None, background=None, mask=
 def register_consumers(access):
     access.register_adapter(IMAGE_ADAPTER, ComfyImage())
     common = {"qualities": ("low", "medium", "high"), "sizes": (*BADGE_SIZES, "Custom"), "background": ("opaque",)}
-    edit = image_stage(maximum=1, sizes=("auto",), qualities=("medium",), background=("auto",), mask=True)
+    edit = image_stage(maximum=1, sizes=("auto",), background=("auto",), mask=True)
     access.register_consumer("badge", {
-        "build": image_stage(maximum=4, **common),
+        "build": image_stage(maximum=4, background=("opaque",)),
         "local": image_stage(mask=True, **common),
         "region_materials": image_stage(mask=True, **common),
         "studio": image_stage(**common),
@@ -66,7 +66,9 @@ def badge_parameters(request, capability=None):
     sizes = capability["parameters"]["size"]["values"] if capability else BADGE_SIZES
     if stage == "color_map":
         size, w, h = "1024x1024", 1024, 1024
-    elif size not in sizes or size not in BADGE_SIZES:
+    elif stage == "build" and request.get("size") == "auto":
+        size = "auto"
+    elif size not in sizes:
         size = "Custom"
     return {"size": size, "width": w, "height": h, "quality": request.get("quality", "low"),
             "background": "opaque", "count": 1 if stage == "color_map" else request.get("count", 1)}

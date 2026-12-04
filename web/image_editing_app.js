@@ -2,24 +2,30 @@ import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
 import { getRootGraphSafely, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
-import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs?v=20261202-result-label';
+import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs?v=20261204-result-undo';
 import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261119-build-menu';
 import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
 import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-1';
-import { applyCompactGroupSelection, bindCompactGroupSelection, createCompactColorControl, createCompactThresholdControl } from './compact_color_group_controls.mjs?v=20261202-color-list';
+import { applyCompactGroupSelection } from './compact_color_group_controls.mjs';
+import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs';
+import { MAX_MASK_V1_GROUPS } from './multi_color_mask_v1_model.mjs?v=20260901-1';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
 import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';
-import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=compact-reference';
+import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=reference-clear-focus';
 import { exhibitionMarker, saveExhibitionResult, selectExhibitionPromptOutput } from './exhibition_generation_model.mjs?v=20261202-app-results';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
+import { createReferenceImageGallery, createReferenceImageToolbar, REFERENCE_IMAGE_EMPTY_TEXT } from './reference_image_controls.mjs?v=reference-empty-state';
 import { uploadBadgeImage } from './badge_image_upload.mjs';
-import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
+import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, normalizeCountDraft, validGenerationCount, workflowRunOwner } from './generation_ui_model.mjs';
 import { accessModelReason, findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
+import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=20261204-quality-row-capabilities';
+import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, DEFAULT_POLYGON, EDIT_MODES, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=sam3-collector';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, EDIT_MODES, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261204-local-count';
 import { createSelectionEditor } from './image_editing_selection.mjs?v=20261202-preview-resize';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
+import { wrapMaterialIndex } from './material_prompt_model.mjs';
+import { catalogEntries, makeCatalogThumbnailUrl, renderThumbnailGrid, resolveCatalogId } from './thumbnail_selector.mjs';
 
 const ROOT = '[data-testid="linear-widgets"]';
 const RIGHT = '[data-testid="linear-right-panel"]';
@@ -120,7 +126,21 @@ async function json(path) {
     return response.json();
 }
 
-async function runPrompt(graph, output, outputId = OUTPUT_ID) {
+async function stopQueuedPrompt(promptId) {
+    const post = async (path, payload) => {
+        const response = await api.fetchApi(path, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload),
+        });
+        if (!response.ok) throw new Error('ComfyUI 未能停止本次修改。');
+    };
+    await post('/queue', {delete: [promptId]});
+    await post('/interrupt', {prompt_id: promptId});
+}
+
+async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation) {
+    const outputIds = Array.isArray(outputId) ? outputId : [outputId];
     if (enqueueing || app.processingQueue) throw new Error('已有任务正在提交，请稍后重试。');
     const compiled = {output, workflow: graph.serialize()};
     let receipt;
@@ -129,16 +149,35 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID) {
         receipt = await queueBadge87(app,api,getBadgeNativeQueue() || app.queuePrompt,graph,compiled);
     } finally { enqueueing = false; }
     const deadline = Date.now() + 20*60*1000;
+    let stopSent = false;
     while (Date.now() < deadline) {
+        if (cancellation?.requested && !stopSent) {
+            try {
+                await stopQueuedPrompt(receipt.prompt_id);
+                stopSent = true;
+            } catch (error) {
+                cancellation.requested = false;
+                cancellation.onFailure(error);
+            }
+        }
         const history = await json('/history/' + encodeURIComponent(receipt.prompt_id));
         const record = history[receipt.prompt_id];
-        if (record?.status?.status_str === 'error') {
+        if (stopSent) {
+            if (record) return outputIds.flatMap(id => (record.outputs?.[id]?.images ?? []).map(sourceRef).filter(Boolean));
+            const queue = await json('/queue');
+            const queued = [...queue.queue_running, ...queue.queue_pending].some(item => item[1] === receipt.prompt_id);
+            if (!queued) {
+                // Queue deletion has no history entry. Running tasks can finish between the two reads.
+                const settled = (await json('/history/' + encodeURIComponent(receipt.prompt_id)))[receipt.prompt_id];
+                return outputIds.flatMap(id => (settled?.outputs?.[id]?.images ?? []).map(sourceRef).filter(Boolean));
+            }
+        } else if (record?.status?.status_str === 'error') {
             const failure = record.status.messages?.find(([kind]) => ['execution_error','execution_interrupted'].includes(kind))?.[1];
             throw new Error(failure?.exception_message || '处理失败。');
         }
-        if (record?.outputs) {
-            const images = (record.outputs[outputId]?.images ?? []).map(sourceRef).filter(Boolean);
-            if (images.length) return images;
+        if (!stopSent && record?.outputs) {
+            const groups = outputIds.map(id => (record.outputs[id]?.images ?? []).map(sourceRef).filter(Boolean));
+            if (groups.every(group => group.length)) return groups.flat();
             if (record.status?.completed) throw new Error('任务已结束，未保存结果。');
         }
         await new Promise(resolve => setTimeout(resolve,750));
@@ -166,7 +205,7 @@ function addImage(parent, image, label) {
     return preview;
 }
 
-function makeUpload(parent, { onLoad, onError, events, live, sourceNode, selection }) {
+function makeUpload(parent, { onLoad, onClear, onError, events, live, sourceNode, selection }) {
     const input = element('input', parent);
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/webp';
@@ -181,6 +220,12 @@ function makeUpload(parent, { onLoad, onError, events, live, sourceNode, selecti
     const toolbar = createReferenceImageToolbar({
         make, button: createButton, parent,
         onBrowse: () => gallery.open(), onUpload: () => input.click(),
+        onClear: onClear ? () => {
+            if (!live() || !selection()) return;
+            ++request;
+            onClear();
+            toolbar.upload.focus({ preventScroll: true });
+        } : null,
     });
     const gallery = createReferenceImageGallery({
         make, button: createButton, sourceNode,
@@ -224,6 +269,7 @@ function makeUpload(parent, { onLoad, onError, events, live, sourceNode, selecti
             if (!live() && gallery.dialog.open) gallery.dialog.close();
             toolbar.upload.title = label;
             toolbar.upload.setAttribute('aria-label', label);
+            if (toolbar.clear) toolbar.clear.disabled = !live() || !value;
             toolbar.filename.textContent = value?.filename || '';
             toolbar.filename.title = value ? [value.subfolder, value.filename].filter(Boolean).join('/') : '';
         },
@@ -236,10 +282,13 @@ function mount(graph, root, stage, marker) {
     const events = new AbortController(), releases = [];
     const cutout = stage === 'cutout';
     const v2 = exhibitionMarker(graph)?.layout === 'four-tabs-v2';
+    const stageNode = () => graph.getNodeById(marker[stage]);
+    const sourceNode = () => graph.getNodeById(marker.sources?.[stage] ?? marker[stage]);
+    // The V2 editors keep their own images and can compile independent prompts without an anchor.
     const available = () => {
-        const anchor = graph.getNodeById(marker[stage]);
+        const anchor = stageNode();
         if (anchor || !v2) return isNodeAvailableInAppMode(anchor);
-        const source = graph.getNodeById(marker.sources?.[stage]);
+        const source = sourceNode();
         return source?.type === 'LoadImage' && isNodeAvailableInAppMode(source);
     };
     const panel = element('section',root,null,'cnl-image-editing');
@@ -247,8 +296,23 @@ function mount(graph, root, stage, marker) {
     let source = null, sourceLoading = false, disposed = false, tool = '', activeColor = 0, imageRequest = 0;
     let previewingMask = false;
     let error = '', schema = [], rmbgFiles = null, checkpoint = null;
+    const exhibitionLocal = !cutout && marker.kind === 'exhibition';
+    const defaultBatchCount = exhibitionLocal ? EXHIBITION_EDIT_MAX : 1;
     let editAccess;
-    const editReason = () => cutout ? '' : accessModelReason(editAccess);
+    const profileFor = model => findAccessModel(editAccess, model);
+    const qualitiesFor = model => profileFor(model)?.parameters.quality.values ?? [];
+    const localConfig = () => {
+        const model = profileFor(state.generation?.model) ?? profileFor();
+        const qualities = qualitiesFor(model?.id);
+        const quality = state.generation?.quality;
+        return {
+            model: model?.id,
+            quality: qualities.includes(quality) ? quality :
+                qualities.includes('medium') ? 'medium' : model?.parameters.quality.default,
+            count: validGenerationCount(state.generation?.count, EXHIBITION_EDIT_MAX) ? state.generation.count : defaultBatchCount,
+        };
+    };
+    const editReason = () => cutout ? '' : accessModelReason(editAccess, localConfig().model);
     if (!cutout) void loadModelAccess(api, marker.kind, 'edit').then(access => {
         editAccess = access;
         if (active()) refreshJob();
@@ -330,6 +394,7 @@ function mount(graph, root, stage, marker) {
     const mode = cutoutSettings && toggleRow(cutoutSettings,'抠图方式',[
         ['rmbg','主体物抠图'],['sam','识别物体抠图'],
     ],()=>state.mode,value=>{state.mode=value;},true);
+    mode?.row.classList.add('cnl-edit-segmented-choices');
     const modelDetails = cutoutSettings && element('div',cutoutSettings,null,'cnl-edit-cutout-model');
     const modelIntro = modelDetails && element('p',modelDetails,null,'cnl-edit-hint');
     const modelRow = modelDetails && element('label',modelDetails,'模型文件','cnl-edit-row');
@@ -349,13 +414,13 @@ function mount(graph, root, stage, marker) {
     const inputBlock = section(null);
     if (!cutout) inputBlock.classList.add('cnl-edit-color-reference');
     const basePreview = element('div',inputBlock,null,'cnl-edit-base-preview');
-    const sourceNode = () => graph.getNodeById(marker.sources?.[stage] ?? marker[stage]);
     const baseUpload = makeUpload(basePreview, {
-        onLoad: setBase, onError, events, live: () => active() && available(),
+        onLoad: setBase, onClear: v2 || marker.kind === 'badge' ? () => setBase(null) : null,
+        onError, events, live: () => active() && available(),
         sourceNode, selection: () => state.base,
     });
     const baseFrame = element('div',basePreview,null,'cnl-edit-base-frame');
-    const baseEmpty = element('span', baseFrame, '尚未上传底图', 'cnl-edit-hint');
+    const baseEmpty = element('span', baseFrame, REFERENCE_IMAGE_EMPTY_TEXT, 'cnl-reference-empty');
     const canvas = element('canvas',baseFrame);
     const baseResize = resizePreview(baseFrame, 'base', '调整底图预览高度');
     canvas.setAttribute('aria-label','底图和位置预览');
@@ -389,7 +454,7 @@ function mount(graph, root, stage, marker) {
         if (tool==='sample') tool='';
         if (value==='polygon') ensurePolygon(draft());
     });
-    scope?.row.classList.add('cnl-edit-position-choices');
+    scope?.row.classList.add('cnl-edit-segmented-choices');
     maskTabs?.row.classList.add('cnl-edit-method-choices');
     const maskActions = methodBar && element('div',methodBar,null,'cnl-edit-mask-actions');
     const brushControls = maskActions && element('div',maskActions,null,'cnl-edit-brush-controls');
@@ -404,34 +469,37 @@ function mount(graph, root, stage, marker) {
     });
     const methodSettings = positionTools && element('div',positionTools,null,'cnl-edit-method-settings');
     methodSettings?.setAttribute('role','group');
-    const colorTools = element('div',methodSettings ?? selection,null,'cnl-edit-color-tools');
+    const colorTools = element('div',methodSettings ?? selection);
+    styleMaskGroupPanel(colorTools);
+    colorTools.dataset.compact = '';
     colorTools.setAttribute('role','group');
     colorTools.setAttribute('aria-label','颜色选区设置');
-    const colorActions = element('div',colorTools,null,'cnl-edit-row cnl-edit-color-actions');
-    element('span',colorActions,'颜色组','cnl-edit-color-heading');
-    const add = button(colorActions,'添加颜色',()=>{
-        draft().colors.push({color:'#ffffff',threshold:30});
-        activeColor=draft().colors.length-1;
-        changed();
-        colorRows[activeColor].row.focus();
-    },'add-line',true);
-    const remove = button(colorActions,'删除颜色',()=>{
-        draft().colors.splice(activeColor,1);
-        activeColor=Math.max(0,activeColor-1);
-        changed();
-        colorRows[activeColor].row.focus();
-    },'delete-bin-line',true);
+    const colorActions = createMaskGroupToolbar({
+        addLabel: '添加颜色', removeLabel: '删除颜色',
+        onAdd() {
+            draft().colors.push({ color: '#ffffff', threshold: 30 });
+            activeColor = draft().colors.length - 1;
+            changed();
+            colorRows[activeColor].row.focus();
+        },
+        onRemove() {
+            draft().colors.splice(activeColor, 1);
+            activeColor = Math.max(0, activeColor - 1);
+            changed();
+            colorRows[activeColor].row.focus();
+        },
+    });
+    colorTools.append(colorActions.element);
     function setSampling(enabled) {
         previewingMask=false;
         tool=enabled?'sample':'';
         render();
     }
-    const colorList = element('div',colorTools,null,'cnl-edit-color-list');
-    colorList.setAttribute('role','listbox');
-    colorList.setAttribute('aria-label','颜色组');
+    const colorList = createMaskGroupList('颜色组');
+    colorTools.append(colorList);
     const selectColorRow = index => {
         activeColor=index;
-        applyCompactGroupSelection(colorList,String(index),{inlineStyles:false});
+        applyCompactGroupSelection(colorList,String(index));
     };
     let colorRows = [];
     const colorPicker = cutout ? null : attachBadgeColorPicker(colorList,canvas,null,null,()=>active() && !panel.hidden && !colorTools.hidden,{
@@ -473,46 +541,26 @@ function mount(graph, root, stage, marker) {
         }, {signal});
     }
 
-    function createColorRow(group,index) {
-        const row = element('div',null,null,'cnl-edit-color-row');
-        row.dataset.colorGroupId=String(index);
-        row.tabIndex=0;
-        row.setAttribute('role','option');
-        const name = '颜色 '+(index+1);
-        row.setAttribute('aria-label',name);
-        bindCompactGroupSelection(row,()=>selectColorRow(index));
-        element('span',row,name,'cnl-edit-color-name');
-        const color = createCompactColorControl({
-            color:group.color, label:name, getCurrentColor:()=>group.color,
-            onCommit(value) {
-                const normalized=value.toLowerCase();
-                if (group.color!==normalized) {
-                    group.color=normalized;
+    function createColorRow(group, index) {
+        const controls = createMaskGroupRow({
+            id: String(index), group, name: '颜色 ' + (index + 1),
+            invertLabel: '反转匹配',
+            select: () => selectColorRow(index),
+            getCurrentColor: () => group.color,
+            update(patch) {
+                if (patch.color) patch.color = patch.color.toLowerCase();
+                if ('threshold' in patch) {
+                    const threshold = Number.parseFloat(patch.threshold);
+                    patch.threshold = Number.isFinite(threshold) ? Math.max(0, Math.min(255, Math.round(threshold))) : 30;
+                }
+                if (Object.entries(patch).some(([key, value]) => group[key] !== value)) {
+                    Object.assign(group, patch);
                     changed();
                 }
-                return normalized;
+                return group;
             },
         });
-        const threshold = createCompactThresholdControl({
-            threshold:group.threshold,
-            onCommit(value) {
-                const number=Number.parseFloat(value);
-                group.threshold=Number.isFinite(number)?Math.max(0,Math.min(255,Math.round(number))):30;
-                changed();
-                return group.threshold;
-            },
-        });
-        threshold.querySelector('input').setAttribute('aria-label','颜色阈值');
-        row.append(color,threshold);
-        const invertLabel = element('label',row,null,'cnl-edit-color-field cnl-edit-color-invert');
-        const invert = field(element('input',invertLabel));
-        invert.type='checkbox';invert.setAttribute('role','switch');
-        invert.checked=Boolean(group.invert);
-        invert.setAttribute('aria-label','反转匹配');
-        invertLabel.title = '反转匹配';
-        element('span',invertLabel,'反转匹配');
-        invert.addEventListener('change',()=>{group.invert=invert.checked;changed();});
-        return {group,row,picker:color.querySelector('[type=color]')};
+        return { group, ...controls };
     }
 
     const samTools = cutout ? toggleRow(selection,'SAM3 物体选取',[['bbox','框选'],['interactive','点选']],()=>draft().sam.mode,value=>{draft().sam.mode=value;}) : null;
@@ -567,36 +615,137 @@ function mount(graph, root, stage, marker) {
     }});
 
     const operations = cutout ? null : section('修改内容');
-    const editTabs = operations ? toggleRow(operations,'修改方式',[['semantic','语义描述'],['replace','图片替换'],['material','材质替换']],()=>draft().edit,value=>{draft().edit=value;}) : null;
+    const editTabs = operations && toggleRow(operations,'修改方式',[
+        ['semantic','语义描述'],['replace','图片替换'],['material','材质替换'],
+    ],()=>draft().edit,value=>{draft().edit=value;});
+    editTabs?.row.classList.add('cnl-edit-segmented-choices');
     const text = operations ? field(element('textarea',operations)) : null;
     if (text) {
         text.placeholder='输入希望修改的内容';text.setAttribute('aria-label','修改描述');
-        text.addEventListener('input',()=>{draft().text=text.value;persist();},{signal});
+        text.addEventListener('input',()=>{
+            const item = draft();
+            if (item.edit === 'semantic') item.text = text.value;
+            else (item.additionalText ??= {})[item.edit] = text.value;
+            if (error) { error = ''; render(); }
+            persist();
+        },{signal});
     }
     const replacementBlock = operations && element('div',operations,null,'cnl-edit-base-preview cnl-edit-replacement');
     const replacement = replacementBlock && makeUpload(replacementBlock, {
-        onLoad(value) { draft().replacement = value; changed(); },
+        onLoad: setReplacement, onClear: v2 ? () => setReplacement(null) : null,
         onError, events, live: () => active() && available() && draft().edit === 'replace',
         sourceNode, selection: () => draft().replacement,
     });
     const replacementPreview = replacementBlock && element('div',replacementBlock,null,'cnl-edit-replacement-preview');
     const replacementResize = replacementPreview && resizePreview(replacementPreview, 'replacement', '调整替换图预览高度');
+    const replacementEmpty = replacementPreview && element('span', replacementPreview,
+        REFERENCE_IMAGE_EMPTY_TEXT, 'cnl-reference-empty cnl-edit-replacement-empty');
     let replacementPreviewKey;
-    const materialGrid = operations ? element('div',operations,null,'cnl-edit-materials') : null;
+    const materialList = operations && element('div',operations,null,'cnl-edit-materials');
+    let materialCatalog, materialOptions = [];
+    if (materialList) {
+        materialList.setAttribute('role', 'listbox');
+        materialList.setAttribute('aria-label', '替换材质');
+        materialList.setAttribute('aria-orientation', 'horizontal');
+        materialList.addEventListener('wheel', event => {
+            const limit = materialList.scrollWidth - materialList.clientWidth;
+            const delta = event.deltaX || event.deltaY;
+            if (limit <= 1 || !delta || event.ctrlKey) return;
+            const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? materialList.clientWidth : 1;
+            const position = materialList.scrollLeft;
+            event.preventDefault();
+            if (delta > 0 && position >= limit - 1) materialList.scrollLeft = 0;
+            else if (delta < 0 && position <= 1) materialList.scrollLeft = limit;
+            else materialList.scrollLeft += delta * step;
+        }, {signal, passive:false});
+        materialList.addEventListener('keydown', event => {
+            const index = materialOptions.indexOf(event.target);
+            if (index < 0) return;
+            const last = materialOptions.length - 1;
+            const next = {
+                ArrowLeft: wrapMaterialIndex(index - 1, materialOptions.length),
+                ArrowRight: wrapMaterialIndex(index + 1, materialOptions.length),
+                Home: 0, End: last,
+            }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            const option = materialOptions[next];
+            option.click();
+            option.focus();
+        }, {signal});
+    }
 
-    const run = button(panel,cutout?'抠图':'开始修改',()=>Promise.resolve().then(submit));
-    run.classList.add('cnl-edit-primary');
-    const notice = element('p',panel,null,'cnl-edit-status');
+    const generation = !cutout ? createGenerationConfigPanel({
+        instanceId: epoch,
+        stage: marker.kind + '-local',
+        labels: { heading: '生成配置', generate: '开始修改', busy: '正在处理…', stop: '停止修改', stopping: '正在停止…' },
+        compact: true,
+        config: localConfig(),
+        capabilities: [
+            { key: 'model', label: '模型', options: () => (editAccess?.models ?? []).map(model => [model.id, model.label]),
+                source: id => profileFor(id)?.execution.route },
+            { key: 'quality', label: '质量', options: config => qualitiesFor(config.model).map(quality =>
+                [quality, { low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' }[quality] ?? quality]) },
+            { key: 'count', label: '张数', unit: '张', type: 'number', action: true,
+                min: 1, max: EXHIBITION_EDIT_MAX, step: 1, tooltip: '每批 1–4 张',
+                normalize: value => normalizeCountDraft(value, EXHIBITION_EDIT_MAX) },
+        ],
+        pricing: {
+            label: '本批局部修改预计积分',
+            async evaluate(snapshot) {
+                const single = await generationPriceEstimator(api)(snapshot);
+                return single && { min: single.min * snapshot.batchCount, max: single.max * snapshot.batchCount };
+            },
+            snapshot(config) {
+                const profile = profileFor(config.model);
+                if (!profile || !state.base) return null;
+                const item = draft();
+                if (item.edit === 'replace' && !sourceRef(item.replacement)) return null;
+                const references = item.edit === 'replace' ? 3 : item.position === 'annotation' ? 2 : 1;
+                const parameters = Object.fromEntries(Object.entries(profile.parameters).map(([key, rule]) => [key, rule.default]));
+                const single = executionPriceInput(profile, { ...parameters, quality: config.quality, count: 1 }, references);
+                return single && { ...single, batchCount: config.count };
+            },
+        },
+        onChange(next) {
+            if (!active() || !available()) throw new Error('当前工作流已切换。');
+            state.generation = { model: next.model, quality: next.quality, count: next.count };
+            persist();
+            return localConfig();
+        },
+        onGenerate: submit,
+        onStop() {
+            if (!session.cancellation || session.cancellation.requested) return;
+            session.cancellation.requested = true;
+            session.error = '';
+            session.message = '正在停止修改…';
+            refreshJob();
+        },
+    }) : null;
+    if (generation) {
+        panel.append(generation.element);
+        releases.push(generation.dispose);
+    }
+    const run = generation?.button ?? button(panel,cutout?'抠图':'开始修改',()=>Promise.resolve().then(() => submit()));
+    if (!generation) {
+        run.classList.add('cnl-edit-primary');
+        run.dataset.cnlRunAction = 'start';
+    }
+    const notice = generation?.status ?? element('p',panel,null,'cnl-edit-status');
     notice.setAttribute('role','status');
+    function setReplacement(value) {
+        draft().replacement = value;
+        error = '';
+        changed();
+    }
     function setBase(value) {
-        if (!active() || !available() || !value) return;
+        if (!active() || !available()) return;
         state.base = value;activeColor=0;tool='';previewingMask=false;error='';
         if (marker.sources?.[stage]) {
-            const anchor=graph.getNodeById(marker[stage]);
-            const widget=anchor?.widgets?.find(item=>item.name==='image');
+            const widget=stageNode()?.widgets?.find(item=>item.name==='image');
             if(widget) {
-                const image=imageWidgetValue(value);
-                if(Array.isArray(widget.options?.values)&&!widget.options.values.includes(image))widget.options.values.push(image);
+                const image=value ? imageWidgetValue(value) : '';
+                if(image&&Array.isArray(widget.options?.values)&&!widget.options.values.includes(image))widget.options.values.push(image);
                 widget.value=image;widget.callback?.(image);
             }
         }
@@ -642,6 +791,7 @@ function mount(graph, root, stage, marker) {
         basePreview.dataset.passive = String(cutout && !sam);
         baseUpload.update(state.base, label);
         baseEmpty.hidden = Boolean(state.base);
+        baseFrame.classList.toggle('cnl-reference-frame', !baseEmpty.hidden);
         selection.hidden = cutout && (!sam || !loaded);
         mode?.refresh();scope?.refresh();maskTabs?.refresh();editTabs?.refresh();samTools?.refresh();
         if (positionTools) {
@@ -668,7 +818,7 @@ function mount(graph, root, stage, marker) {
                 colorList.replaceChildren(...colorRows.map(color=>color.row));
             }
             selectColorRow(Math.min(activeColor,item.colors.length-1));
-            remove.disabled=item.colors.length<=1;add.disabled=item.colors.length>=16;
+            colorActions.update(item.colors.length >= MAX_MASK_V1_GROUPS, item.colors.length <= 1);
         }
         const modelReady = rmbgFiles && installedRmbgModel(state.model,rmbgFiles);
         if (modelDetails) {
@@ -689,18 +839,22 @@ function mount(graph, root, stage, marker) {
         baseResize.update();
         canvas.dataset.sampling=String(tool==='sample');
         if (text) {
-            text.hidden=item.edit!=='semantic';
-            if (document.activeElement!==text && text.value!==item.text) text.value=item.text;
+            const required = item.edit === 'semantic';
+            const description = required ? item.text : item.additionalText?.[item.edit] ?? '';
+            text.hidden = !required && !exhibitionLocal;
+            text.placeholder = required ? '输入希望修改的内容' : '附加修改说明（选填）';
+            text.setAttribute('aria-required', String(required));
+            if (text.value !== description) text.value = description;
             const replacing = item.edit==='replace';
             replacementBlock.hidden = !replacing;
             if (replacing) {
-                const ref = item.replacement;
+                const ref = sourceRef(item.replacement);
+                replacementEmpty.hidden = Boolean(ref);
                 const key = imageKey(ref);
                 if (key !== replacementPreviewKey) {
                     replacementPreviewKey = key;
-                    replacementPreview.replaceChildren();
-                    replacementPreview.hidden = !ref;
-                    replacementResize.bar.hidden = !ref;
+                    replacementEmpty.nextElementSibling?.remove();
+                    replacementPreview.classList.toggle('cnl-reference-frame', !ref);
                     if (ref) {
                         const image = addImage(replacementPreview,ref,'替换图预览');
                         image.addEventListener('error',()=>{
@@ -710,26 +864,66 @@ function mount(graph, root, stage, marker) {
                     const label = ref ? '更换替换图' : '上传替换图';
                     replacement.update(ref, label);
                 }
+                replacementResize.update();
             }
-            materialGrid.hidden=item.edit!=='material';
-            for(const tile of materialGrid.children)tile.setAttribute('aria-pressed',String(tile.dataset.value===item.material));
+            if (materialList) {
+                const revealMaterials = materialList.hidden;
+                materialList.hidden = item.edit !== 'material';
+                if (!materialList.hidden && materialOptions.length) {
+                    const materialId = resolveCatalogId(materialCatalog, item.material);
+                    if (item.material !== materialId) {
+                        item.material = materialId;
+                        persist();
+                    }
+                    for (const option of materialOptions) {
+                        const selected = option.dataset.materialId === materialId;
+                        if (selected && (revealMaterials || option.getAttribute('aria-selected') !== 'true')) {
+                            const rail = materialList.getBoundingClientRect();
+                            const bounds = option.getBoundingClientRect();
+                            if (bounds.left < rail.left) materialList.scrollLeft += bounds.left - rail.left - 6;
+                            if (bounds.right > rail.right) materialList.scrollLeft += bounds.right - rail.right + 6;
+                        }
+                        option.setAttribute('aria-selected', String(selected));
+                        option.tabIndex = selected ? 0 : -1;
+                    }
+                }
+            }
         }
         const editTool = annotation ? 'annotation' : tool || (polygon ? 'polygon' : 'none');
         const referenceActive = syncColorReference();
         const viewTool = cutout ? sam?'sam':'preview' : referenceActive && tool !== 'sample' ? 'preview' : previewingMask?'mask-preview':editTool;
         editor.setView(item,viewTool,Number(size.value)/1000);
         const accessError = editReason();
-        run.disabled=!enabled || !source || session.busy || Boolean(accessError) || cutout && (sam ? checkpoint!==true : !schema.includes(state.model) || !modelReady);
+        const disabled = !enabled || !source ||
+            (!cutout && item.edit === 'replace' && !sourceRef(item.replacement)) ||
+            (item.edit === 'material' && !cutout && !materialOptions.length) || cutout && (sam ? checkpoint!==true : !schema.includes(state.model) || !modelReady);
+        if (generation) {
+            generation.update(localConfig(), {
+                disabled: !enabled, actionDisabled: disabled, busy: session.busy, stopping: session.cancellation?.requested, error: accessError,
+                failure: error || session.error, message: session.message || (sourceLoading ? '正在加载底图…' : ''),
+            });
+            return;
+        }
+        run.disabled=disabled || session.busy || Boolean(accessError);
         run.textContent=session.busy?'正在处理…':cutout?'抠图':'开始修改';
         notice.textContent=error || session.error || session.message || accessError || (sourceLoading?'正在加载底图…':'');
         notice.dataset.error=String(Boolean(error || session.error || accessError));
         notice.hidden=!notice.textContent;
     }
 
-    async function submit() {
+    async function submit(config) {
         if (session.busy || !active() || !available() || !source || editReason()) return;
         const base = {...state.base}, baseKey=key(), mode=state.mode, model=state.model;
         const snapshot=structuredClone(draft());
+        const cancellation = !cutout ? {
+            requested: false,
+            onFailure(failure) {
+                session.error = failure.message;
+                session.message = '仍在等待修改结果…';
+                refreshJob();
+            },
+        } : null;
+        session.cancellation = cancellation;
         session.busy=true;session.error='';session.message='正在准备…';error='';refreshJob();
         try {
             let output;
@@ -748,13 +942,20 @@ function mount(graph, root, stage, marker) {
                 ]);
                 output=compileEdit({
                     base, draft:snapshot, mask, guide, width:pictures.width, height:pictures.height,
-                    profile:findAccessModel(editAccess),
+                    profile:profileFor(config?.model),
+                    quality:config?.quality,
+                    additionalText:snapshot.additionalText?.[snapshot.edit],
+                    count:config?.count,
                     seed:crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff,
                 });
             }
+            if (cancellation?.requested) {
+                session.message = '已停止修改。';
+                return;
+            }
             if(!active() || !saved()) throw new Error('工作流已切换，本次操作已取消。');
             session.message='已提交，等待结果…';refreshJob();
-            const images=await runPrompt(graph,output);
+            const images=await runPrompt(graph,output,cutout ? OUTPUT_ID : editOutputIds(config.count),cancellation);
             if (!v2 && !saved()) return;
             const records=images.map(image=>({id:crypto.randomUUID(), image,mode,baseKey,base,at:Date.now()}));
             if (v2) session.pendingRecords.unshift(...records);
@@ -762,10 +963,14 @@ function mount(graph, root, stage, marker) {
                 state.history.unshift(...records);
                 persist();
             }
-            session.message='处理完成。';
+            session.message=cancellation?.requested ? '已停止修改。' : '处理完成。';
         } catch (failure) {
             session.error=failure.message || String(failure);session.message='';
-        } finally {session.busy=false;refreshJob();}
+        } finally {
+            session.cancellation = null;
+            session.busy=false;
+            refreshJob();
+        }
     }
 
     if (cutout) {
@@ -778,18 +983,31 @@ function mount(graph, root, stage, marker) {
         }).catch(()=>onError('主体物抠图节点不可用。'));
         json('/models/rmbg').then(list=>{rmbgFiles=list;render();}).catch(()=>{rmbgFiles=[];render();});
         json('/models/sam3').then(list=>{checkpoint=list.includes('sam3.safetensors');render();}).catch(()=>{checkpoint=false;render();});
-    } else {
-        fetch(new URL('./materials.json',import.meta.url)).then(response=>response.json()).then(data=>{
-            if(disposed)return;
-            for(const material of Object.values(data)) {
-                const tile=button(materialGrid,material.label,()=>{draft().material=material.label;changed();});
-                tile.dataset.value=material.label;
-                const thumbnail=element('img');
-                thumbnail.src=new URL('./material_thumbs/'+encodeURIComponent(material.thumbnail),import.meta.url);
-                thumbnail.alt='';tile.prepend(thumbnail);
+    } else if (materialList) {
+        fetch(new URL('./materials.json', import.meta.url)).then(response => {
+            if (!response.ok) throw new Error();
+            return response.json();
+        }).then(catalog => {
+            if (disposed) return;
+            const entries = catalogEntries(catalog);
+            if (!entries.length) throw new Error();
+            materialCatalog = catalog;
+            materialOptions = renderThumbnailGrid({
+                container: materialList, entries, dataKey: 'materialId',
+                getImageUrl: entry => makeCatalogThumbnailUrl(entry, new URL('./material_thumbs/', import.meta.url)),
+                onSelect(id) {
+                    if (draft().material === id) return;
+                    draft().material = id;
+                    changed();
+                },
+            });
+            for (const option of materialOptions) {
+                option.setAttribute('role', 'option');
+                option.querySelector('img').alt = '';
+                releases.push(bindCreativeButton(option));
             }
             render();
-        }).catch(()=>onError('无法读取材质选项。'));
+        }).catch(() => { if (!disposed) onError('无法读取材质选项。'); });
     }
     session.views.add(render);
     loadBase();
@@ -810,8 +1028,6 @@ function mount(graph, root, stage, marker) {
 function mountCamera(graph, root) {
     const binding = exhibitionMarker(graph)?.pages?.camera;
     const epoch = generationLoadIdentity(graph);
-    const panel = element('section', null, null, 'cnl-image-editing cnl-expo-camera');
-    root.prepend(panel);
     const session = stageRuntime(graph, 'camera', epoch);
     const current = () => getRootGraphSafely(app) === graph && generationLoadIdentity(graph) === epoch &&
         workflowRunOwner(app, graph) === session.owner;
@@ -822,7 +1038,8 @@ function mountCamera(graph, root) {
         [binding.base, binding.camera, binding.pipeline, binding.result]
             .every(id => isNodeAvailableInAppMode(graph.getNodeById(id)));
     const captureHistory = () => captureGenerationHistory(app, graph);
-    const live = () => current() && panel.isConnected && available();
+    let panel;
+    const live = () => current() && panel?.isConnected && available();
     const reference = createReferenceImageCard({
         sourceNode: baseNode, fold: generationFold(graph, 'exhibition.camera.reference', captureHistory),
         live, previewHeight: previewHeightSetting(graph, 'exhibition.camera.base', captureHistory),
@@ -841,9 +1058,12 @@ function mountCamera(graph, root) {
             }, captureHistory);
         },
     });
-    panel.append(reference.element);
+    panel = reference.element;
+    panel.classList.add('cnl-expo-camera');
+    root.prepend(panel);
     const controls = element('div', root, null, 'cnl-image-editing cnl-expo-camera-actions');
     const run = element('button', controls, '生成视角');
+    run.dataset.cnlRunAction = 'start';
     run.type = 'button';
     const status = element('div', controls, null, 'cnl-edit-hint');
     status.setAttribute('role', 'status');
@@ -902,7 +1122,6 @@ function mountCamera(graph, root) {
             session.views.delete(render);
             cameraResize?.dispose();
             reference.dispose();
-            panel.remove();
             controls.remove();
         },
     };
@@ -912,11 +1131,11 @@ app.registerExtension({
     name:'DAELab.ImageEditingUI',
     setup() {
         const palette=element('style',document.head);
-        palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup {'+BADGE_APP_PALETTE+'}';
+        palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup,.cnl-expo-camera {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=compact-reference',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-result-undo',import.meta.url).href;
         const typography = element('link',document.head);
-        typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=20261202-result-filmstrip',import.meta.url).href;
+        typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=shared-camera-reference',import.meta.url).href;
         const font=element('link',document.head);
         font.rel='stylesheet';font.href=new URL('./vendor/generation-ui-shared/creative_theme.css',import.meta.url).href;
 

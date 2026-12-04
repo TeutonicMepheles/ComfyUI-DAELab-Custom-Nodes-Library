@@ -140,7 +140,7 @@ def prepare(request):
     count = request.get('count', 1)
     if stage == 'build' and (type(count) is not int or not 1 <= count <= 4):
         raise ValueError(ui_text('generation_ui.build_count_backend'))
-    if request.get('quality', 'low') not in ('low', 'medium', 'high') or type(count) is not int or not 1 <= count <= 8:
+    if request.get('quality', 'low') not in (('low', 'medium', 'high', 'xhigh', 'max') if stage == 'build' else ('low', 'medium', 'high')) or type(count) is not int or not 1 <= count <= 8:
         raise ValueError(ui_text('backend.error_008'))
     base_prompt = str(request.get('prompt', '')).strip()
     color_reference = None
@@ -326,9 +326,19 @@ class BadgeApp87V1:
             if value < 1024 else value
             for axis, value in (('width', w), ('height', h))
         }
+        fixed_size = f'{w}x{h}'
+        if stage == 'build' and request.get('size') == 'auto':
+            output_size = 'auto'
+        elif (w, h) in ((1024, 1024), (1024, 1536), (1536, 1024), (2048, 2048), (2048, 1152), (1152, 2048)) or (
+            stage == 'build' and (w, h) in ((3840, 2160), (2160, 3840))
+        ):
+            output_size = fixed_size
+        else:
+            output_size = 'Custom'
+
         def generate(name, prompt, base=None, mask=None, height=None, seed_offset=0, n=1, original=None):
             prompt = self.photography_prompt(prompt, stage)
-            inputs = {'prompt': prompt, 'model': model, 'model.size': f'{w}x{h}' if (w,h) in ((1024,1024),(1024,1536),(1536,1024),(2048,2048),(2048,1152),(1152,2048)) else 'Custom', 'model.custom_width': model_dimensions['width'], 'model.custom_height': model_dimensions['height'], 'model.background': 'opaque', 'model.quality': request.get('quality', 'low'), 'n': 1, 'seed': (int(request.get('seed', 0))+seed_offset) % 2147483647}
+            inputs = {'prompt': prompt, 'model': model, 'model.size': output_size, 'model.custom_width': model_dimensions['width'], 'model.custom_height': model_dimensions['height'], 'model.background': 'opaque', 'model.quality': request.get('quality', 'low'), 'n': 1, 'seed': (int(request.get('seed', 0))+seed_offset) % 2147483647}
             inputs['n'] = n
             if base is not None:
                 inputs['model.images.image_1'] = base

@@ -1,4 +1,4 @@
-import { requestForStage as regionRequest87 } from './badge_execution_87_model.mjs?v=20260918-target-only-1';
+import { requestForStage as regionRequest87 } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { targetOnly88 } from './badge_target_only_88.mjs';
 import { fetchRegionGeometry87, renderRegionGeometry87 } from './badge_region_geometry_87.mjs?v=20260917-region-1';
 import { usesLocalRegions87, readLocalRegions87, previewLocalRegions87, countRegionOverlap87 } from './badge_local_regions_87_model.mjs?v=20260917-metal-color-1';
@@ -6,8 +6,9 @@ import { badgeText } from './badge_ui_text.mjs?v=20260917-region-2';
 import { createRegionEditor87, REGION_EDITOR_CSS } from './badge_region_editor_87.mjs?v=20260917-inline-1';
 import { refinedBadge87, setLocalTargetSize87 } from './badge_refinement_87.mjs?v=20261119-model-matching';
 import { isBadge88, usesLocalMaterials88, localMaterialNodeId88, previewLocalMaterials88 } from './badge_local_material_88_model.mjs?v=20260917-target87-1';
-import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=compact-reference';
-import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=compact-reference';
+import { createReferenceImageGallery, createReferenceImageToolbar } from './reference_image_controls.mjs?v=reference-empty-state';
+import { createFeatureRow, featureAfterToggle } from './app_feature_list.mjs';
+import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=reference-clear-focus';
 import { uploadBadgeImage } from './badge_image_upload.mjs?v=20260916-content-1';
 import { generateColorSelectionSource } from './badge_color_source.mjs';
 import { syncBadgeMediaScope87 } from './badge_media_scope_87.mjs';
@@ -33,12 +34,12 @@ import { attachReferenceResize } from './badge_reference_resize.mjs?v=20261202-p
 import { previewHeightSetting } from './preview_resize.mjs';
 import { createHeightBoard } from './badge_height_board.mjs?v=20261119-height-list';
 import { run as runPrototype, getPrototypeSession } from './badge_app_prototype.js?v=20261119-build-menu';
-import { stageSnapshot, isPromptOnlyBuild, initializePromptOnlyBuild } from './badge_generation_model.mjs?v=20261119-model-matching';
-import { createGenerationPanel } from './badge_generation_panel.mjs?v=20261119-prompt-placeholder';
+import { stageSnapshot, isPromptOnlyBuild, initializePromptOnlyBuild } from './badge_generation_model.mjs?v=20261204-model-parameter-parity';
+import { createGenerationPanel } from './badge_generation_panel.mjs?v=20261204-model-parameter-parity';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
 
-import { captureGenerationHistory, generationFold, generationLoadIdentity } from './generation_ui_model.mjs';
+import { captureGenerationHistory, changeGenerationGraph, generationFold, generationLoadIdentity, generationUiState } from './generation_ui_model.mjs';
 
 const CONFIGS = {
     background: [47, 'multi_color_mask_v1_panel', '_multiColorMaskV1SelectedId'],
@@ -58,10 +59,12 @@ function mount(graph, root, tabId = 'build') {
     if (isBadge88(graph)) root.dataset.badgeVersion = '88';
     const configs = local ? { get color() { return localMulti() && !refined ? [localMaterialNodeId88(graph), 'badge_material_region_v1_panel'] : [104, 'multi_color_mask_v1_panel']; } } : CONFIGS;
     const workflowId = graph.id;
-    const state = { imageTab: 'flat', section: local ? 'color' : null,
+    const savedFeature = graph.extra.daelabGenerationUiV1?.badgeDetails;
+    const initialSection = local ? 'color' : merged && ['background', 'height'].includes(savedFeature) ? savedFeature : null;
+    const state = { imageTab: initialSection === 'height' ? 'height' : 'flat', section: initialSection,
         background: graph.extra.daelabBadgePrototypeV1.backgroundEnabled !== false,
         heightEnabled: graph.extra.daelabBadgePrototypeV1.heightEnabled !== false,
-        heightPicking: false, featureHeadingHeight: 0,
+        heightPicking: false,
         view: 'original', signature: '', sourceKey: '', pixels: null, preview: null,
         disposed: false, loadToken: 0, drawn: null };
     const epoch = generationLoadIdentity(graph);
@@ -74,7 +77,7 @@ function mount(graph, root, tabId = 'build') {
     function saveReferenceImage(source, widget, value) {
         graph.beforeChange?.();
         widget.value = value;
-        if (Array.isArray(widget.options?.values) && !widget.options.values.includes(value)) widget.options.values.push(value);
+        if (value && Array.isArray(widget.options?.values) && !widget.options.values.includes(value)) widget.options.values.push(value);
         widget.callback?.(value);
         source.setDirtyCanvas?.(true, true);
         graph.afterChange?.();
@@ -134,6 +137,7 @@ function mount(graph, root, tabId = 'build') {
         title: '底图选择',
         imageLabel: '底图',
         allowDownload: false,
+        allowClear: true,
         verifySelection: true,
     }) : null;
     let referenceOpen = true;
@@ -383,12 +387,12 @@ function mount(graph, root, tabId = 'build') {
     }
     const sections = merged ? document.createElement('section') : make('div');
     sections.className = merged ? 'badge-feature-list' : 'badge-build-sections';
-    let sectionControls = sections;
+    const featureHeading = merged ? make('h3', '功能列表', sections) : null;
+    const featureEnd = merged ? make('div', '', sections) : null;
     if (merged) {
-        sections.setAttribute('aria-label', '功能列表');
-        make('h3', '功能列表', sections);
-        sectionControls = make('div', '', sections);
-        sectionControls.className = 'badge-build-sections';
+        featureHeading.className = 'badge-feature-heading';
+        featureEnd.className = 'badge-feature-end';
+        featureEnd.setAttribute('aria-hidden', 'true');
     }
     let mapImage = null, mapSource = null, mapJob = 0, mapBusy = false, mapProgress = 0, mapError = '', mapShown = true;
     const usesMap = () => !targetOnly88(graph) && local && state.section === 'color' && itemValue(hierarchy(), 'badge.post.local.color_id_map');
@@ -420,53 +424,89 @@ function mount(graph, root, tabId = 'build') {
         const i=(y*canvas.width+x)*4;return '#'+[...selectionPixels().data.slice(i,i+3)].map(v=>v.toString(16).padStart(2,'0')).join('');
     },live);
     const sectionButtons = {};
-    const releaseSections = [];
-    for (const [key, title] of local ? [] : [['background', badgeText("build_prototype.text_031")], ...(!refinedBadge87(graph) ? [['material', badgeText("build_prototype.text_032")]] : []), ['height', badgeText("build_prototype.text_033")]]) {
-        const group = make('div', '', sectionControls); group.className = 'badge-build-capsule';
-        const selectSection = (collapse = false) => {
-            colorPicker.close(); gallery.close();
-            state.section = collapse && state.section === key ? null : key;
-            state.imageTab = (merged ? state.section : key) === 'height' ? 'height' : 'flat';
-            state.preview = null; state.view = 'original'; update();
-        };
-        const b = button(title, group, () => selectSection(true));
-        const toggle = make('input', '', group); toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', badgeText("build_prototype.text_034", {p0: (title)}));
-        b.setAttribute('aria-label', title);
-        toggle.className = 'badge-build-capsule-switch';
-        toggle.onchange = () => {
-            if (key === 'background') {
-                graph.beforeChange?.(); state.background = toggle.checked;
-                graph.extra.daelabBadgePrototypeV1.backgroundEnabled = toggle.checked; graph.afterChange?.();
-            } else if (key === 'height') {
-                graph.beforeChange?.(); state.heightEnabled = toggle.checked;
-                graph.extra.daelabBadgePrototypeV1.heightEnabled = toggle.checked; graph.afterChange?.();
-                state.preview = null; state.view = 'original';
-            } else node(95)?.daelabBooleanHierarchyV1?.setItemValue('badge.path.flat_height.special_material', toggle.checked);
-            if (!merged) selectSection();
-            else {
-                if (!toggle.checked && state.section === key) {
-                    selectSection(true);
-                    toggle.focus();
-                } else update();
-            }
-        };
+    const features = local ? [] : [
+        ['background', badgeText('build_prototype.text_031')],
+        ...(!refined ? [['material', badgeText('build_prototype.text_032')]] : []),
+        ['height', badgeText('build_prototype.text_033')],
+    ];
 
-        const body = merged ? make('div', '', sections) : null;
-        if (body) {
-            body.className = 'badge-feature-content';
-            body.id = `badge-feature-${workflowId}-${key}`;
-            body.hidden = true;
-            b.setAttribute('aria-controls', body.id);
-            releaseSections.push(bindCreativeButton(b));
-        }
-        sectionButtons[key] = { group, b, toggle, body };
+    function setSection(key) {
+        colorPicker.close();
+        gallery.close();
+        state.section = key;
+        state.imageTab = key === 'height' ? 'height' : 'flat';
+        state.preview = null;
+        state.view = 'original';
     }
-    function syncFeatureHeading() {
-        const height = sectionControls.hasAttribute('data-expanded') ? sectionControls.getBoundingClientRect().height : 0;
-        if (state.featureHeadingHeight === height) return false;
-        state.featureHeadingHeight = height;
-        root.style.setProperty('--badge-feature-heading-height', `${height}px`);
-        return true;
+
+    function setFeatureEnabled(key, checked) {
+        if (key === 'background') {
+            state.background = checked;
+            graph.extra.daelabBadgePrototypeV1.backgroundEnabled = checked;
+        } else if (key === 'height') {
+            state.heightEnabled = checked;
+            graph.extra.daelabBadgePrototypeV1.heightEnabled = checked;
+            state.preview = null;
+            state.view = 'original';
+        } else {
+            node(95)?.daelabBooleanHierarchyV1?.setItemValue('badge.path.flat_height.special_material', checked);
+        }
+    }
+
+    for (const [index, [key, title]] of features.entries()) {
+        if (merged) {
+            const body = make('div', '', sections);
+            body.className = 'badge-feature-content cnl-feature-detail';
+            body.id = `badge-feature-${workflowId}-${key}`;
+            const end = make('div', '', sections);
+            end.className = 'badge-feature-detail-end cnl-feature-detail cnl-feature-detail-end';
+            end.setAttribute('aria-hidden', 'true');
+            const select = next => {
+                if (state.section !== next) setSection(next);
+                generationUiState(graph).badgeDetails = next;
+            };
+            const control = createFeatureRow({
+                label: title, expandable: true, controls: body.id,
+                onToggle(checked) {
+                    changeGenerationGraph(graph, () => {
+                        setFeatureEnabled(key, checked);
+                        select(featureAfterToggle(state.section, key, checked));
+                    }, captureHistory);
+                    update();
+                },
+                onDisclosure(open) {
+                    changeGenerationGraph(graph, () => select(open ? key : null), captureHistory);
+                    update();
+                },
+            });
+            const order = -70 + index * 10;
+            control.element.style.order = order;
+            body.style.order = order + 1;
+            end.style.order = order + 3;
+            sections.insertBefore(control.element, body);
+            sectionButtons[key] = { control, body, end, order };
+            continue;
+        }
+
+        const group = make('div', '', sections);
+        group.className = 'badge-build-capsule';
+        const b = button(title, group, () => {
+            const previous = state.section;
+            setSection(previous === key ? null : key);
+            state.imageTab = key === 'height' ? 'height' : 'flat';
+            update();
+        });
+        const toggle = make('input', '', group);
+        toggle.type = 'checkbox';
+        toggle.className = 'badge-build-capsule-switch';
+        toggle.setAttribute('role', 'switch');
+        toggle.setAttribute('aria-label', badgeText('build_prototype.text_034', { p0: title }));
+        toggle.onchange = () => {
+            changeGenerationGraph(graph, () => setFeatureEnabled(key, toggle.checked));
+            setSection(key);
+            update();
+        };
+        sectionButtons[key] = { group, b, toggle };
     }
     function draw() {
         view.value = state.view;
@@ -570,7 +610,7 @@ function mount(graph, root, tabId = 'build') {
             if (promptInput.value !== text) promptInput.value = text;
         }
         root.querySelectorAll('span,p,label,h3,h4').forEach(e=>{
-            if(e.children.length===0&&[badgeText("build_prototype.text_051"),badgeText("build_prototype.text_052"),badgeText("build_prototype.text_053")].includes(e.textContent))e.classList.add('badge-function-tip');
+            if(e.children.length===0&&[badgeText("build_prototype.text_052"),badgeText("build_prototype.text_053")].includes(e.textContent))e.classList.add('badge-function-tip');
         });
         for (const [toggle] of invertSwitches) if (!toggle.isConnected) invertSwitches.delete(toggle);
         root.querySelectorAll('.daelab-multi-color-mask-v1-panel input[type="checkbox"]').forEach(toggle => {
@@ -590,36 +630,32 @@ function mount(graph, root, tabId = 'build') {
         const visible = referenceOpen && !sections.hidden && enabled &&
             (!merged || state.section && featureAvailable(state.section)) ? selectedId : null;
         let activeContent;
-        for (const [key, s] of Object.entries(sectionButtons)) {
-            s.group.hidden = false;
-            s.toggle.checked = key === 'height' ? state.heightEnabled : (key === 'background' ? state.background : itemValue(hierarchy(), 'badge.path.flat_height.special_material'));
-            const expanded = merged ? visible === CONFIGS[key][0] : state.section === key;
-            s.b.setAttribute('aria-expanded', String(expanded));
-            s.group.dataset.enabled = String(s.toggle.checked);
-            s.group.dataset.expanded = String(expanded);
-            s.toggle.title = s.toggle.checked ? badgeText("build_prototype.text_058") : badgeText("build_prototype.text_059");
-            if (s.body) {
-                s.b.disabled = !s.toggle.checked || !featureAvailable(key);
-                s.body.hidden = !expanded;
-                if (expanded) activeContent = s.body;
+        for (const [key, section] of Object.entries(sectionButtons)) {
+            const checked = key === 'height' ? state.heightEnabled : key === 'background' ? state.background
+                : itemValue(hierarchy(), 'badge.path.flat_height.special_material');
+            if (merged) {
+                const expanded = visible === CONFIGS[key][0];
+                section.control.update({ checked, expanded, available: featureAvailable(key) });
+                section.body.hidden = section.end.hidden = !expanded;
+                if (expanded) activeContent = section.body;
+            } else {
+                section.toggle.checked = checked;
+                section.b.setAttribute('aria-expanded', String(state.section === key));
+                section.group.dataset.enabled = String(checked);
+                section.group.dataset.expanded = String(state.section === key);
+                section.toggle.title = checked ? badgeText('build_prototype.text_058') : badgeText('build_prototype.text_059');
             }
         }
         if (merged) {
-            sectionControls.toggleAttribute('data-expanded', Boolean(activeContent));
             element.hidden = !activeContent;
             if (activeContent && element.parentElement !== activeContent) activeContent.prepend(element);
             const editingHeight = visible === CONFIGS.height[0];
-            sections.toggleAttribute('data-background-open', visible === CONFIGS.background[0]);
+            const editingBackground = visible === CONFIGS.background[0];
+            sectionButtons.background.body.toggleAttribute('data-background-preview', editingBackground);
             bar.hidden = !editingHeight;
-            toolbar.classList.toggle('cnl-reference-toolbar', !editingHeight);
             canvas.setAttribute('aria-label', editingHeight ? '高度图预览' : '底图遮罩预览');
-            if (download) {
-                const parent = editingHeight ? filename.parentElement : toolbar;
-                if (download.parentElement !== parent) parent.append(download);
-            }
             if (!editingHeight && gallery.open) gallery.close();
         }
-        const headingResized = merged && syncFeatureHeading();
         let previewHeader = null;
         const inspectorItems = root.querySelectorAll(':scope > [data-testid="app-mode-widget-item"]');
         for (const item of inspectorItems) {
@@ -628,13 +664,18 @@ function mount(graph, root, tabId = 'build') {
                 (!merged || widget === CONFIGS[state.section][1]);
             item.toggleAttribute(HIDDEN, !show);
             item.toggleAttribute('data-badge-build-list', show);
+            if (merged && (show || item.classList.contains('cnl-feature-detail'))) {
+                item.classList.toggle('cnl-feature-detail', show);
+                const order = show ? String(sectionButtons[state.section].order + 2) : '';
+                if (item.style.order !== order) item.style.order = order;
+            }
             if (show) {
                 previewHeader = item.querySelector('.daelab-multi-color-mask-v1-panel, .daelab-badge-material-region-v1-panel')?.firstElementChild;
             }
         }
         const hideHeightBoard = visible !== 3 || !isNodeAvailableInAppMode(node(3));
         const heightPicking = !hideHeightBoard && root.hasAttribute('data-badge-color-picking');
-        if (heightBoard.element.hidden !== hideHeightBoard || state.heightPicking !== heightPicking || headingResized) {
+        if (heightBoard.element.hidden !== hideHeightBoard || state.heightPicking !== heightPicking) {
             heightBoard.element.hidden = hideHeightBoard;
             state.heightPicking = heightPicking;
             referenceResize.update();
@@ -659,7 +700,8 @@ function mount(graph, root, tabId = 'build') {
         const previewStatus = dirty ? badgeText("build_prototype.text_065")
             : state.preview ? badgeText("build_prototype.text_066")
             : state.section && !merged ? badgeText("build_prototype.text_067") : '';
-        const message = regionStatus() || heightStatus || (enabled ? previewStatus : '');
+        const showPreviewStatus = enabled && (!merged || state.section !== 'background' || dirty);
+        const message = regionStatus() || heightStatus || (showPreviewStatus ? previewStatus : '');
         if (status.textContent !== message) status.textContent = message;
         draw();
     }
@@ -989,21 +1031,16 @@ function mount(graph, root, tabId = 'build') {
         }
     }
     const referenceResize = attachReferenceResize(root, element, frame, graph, live, () => {
-        const heading = state.featureHeadingHeight;
-        if (merged && sections.hasAttribute('data-background-open')) return heading + 200;
-        if (local || heightBoard.element.hidden) return heading + 120;
-        if (state.heightPicking) return heading;
+        if (merged && state.section === 'background') return 200;
+        if (local || heightBoard.element.hidden) return 120;
+        if (state.heightPicking) return 0;
         const board = heightBoard.element;
         const firstTier = board.querySelector('.badge-height-tier');
-        if (!firstTier) return heading + 120;
+        if (!firstTier) return 120;
         // Keep the first tier in view when the sidebar has room below the reference.
         const listHeight = firstTier.getBoundingClientRect().bottom - board.getBoundingClientRect().top;
-        return heading + Math.max(120, listHeight + 24);
+        return Math.max(120, listHeight + 24);
     });
-    const featureResize = merged ? new ResizeObserver(() => {
-        if (syncFeatureHeading()) referenceResize.update();
-    }) : null;
-    featureResize?.observe(sectionControls);
     function keepGenerationReachable() {
         const panel = generation.element.getBoundingClientRect();
         const viewport = root.getBoundingClientRect();
@@ -1036,12 +1073,10 @@ function mount(graph, root, tabId = 'build') {
         releasePrompt?.();
         referenceToolbar.dispose();
         if (merged) {
-            featureResize.disconnect();
-            releaseSections.forEach(release => release());
+            Object.values(sectionButtons).forEach(section => section.control.dispose());
             baseCard.dispose();
             sections.remove();
             delete root.dataset.badgeBuildSplit;
-            root.style.removeProperty('--badge-feature-heading-height');
         }
         if (refined) delete root.dataset.badgeRefinedUi;
         if (local && node(142)?.polygonWidget?.badgePrototypeMaskPreview) {
@@ -1062,7 +1097,12 @@ function mount(graph, root, tabId = 'build') {
         delete root.dataset.badgeVersion;
         root.querySelectorAll('[data-badge-local-body]').forEach(e => e.removeAttribute('data-badge-local-body'));
         root.querySelectorAll('[data-badge-reference-body]').forEach(e => e.removeAttribute('data-badge-reference-body'));
-        root.querySelectorAll(`[${HIDDEN}],[data-badge-build-list]`).forEach(e => { e.removeAttribute(HIDDEN); e.removeAttribute('data-badge-build-list'); });
+        root.querySelectorAll(`[${HIDDEN}],[data-badge-build-list]`).forEach(e => { e.removeAttribute(HIDDEN);
+            e.removeAttribute('data-badge-build-list');
+            if (merged && e.classList.contains('cnl-feature-detail')) {
+                e.classList.remove('cnl-feature-detail');
+                e.style.removeProperty('order');
+            } });
     } };
 }
 
@@ -1203,8 +1243,8 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
         .badge-feature-content .badge-height-cards {padding:4px!important;}
         .badge-height-color {flex-wrap:wrap;gap:4px;}
         .badge-height-color-list .height-hex {min-width:8ch;}
-        .badge-height-alpha {order:1;flex-basis:100%;}
-        .badge-height-alpha-track {flex:1;min-width:0;}
+        .badge-height-alpha {order:1;flex-basis:100%;min-width:0;}
+        .badge-height-alpha-track {flex:1;min-width:0;width:auto;}
     }
     .badge-height-board :focus-visible {outline:2px solid #74baff;outline-offset:2px;}
     .badge-build-mask-preview + span {margin-left:0!important;flex:none;}
@@ -1212,17 +1252,6 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-build-mask-preview:hover:not([aria-pressed="true"]) {background:#096bac;}
     .badge-build-mask-preview:disabled {opacity:.45;cursor:default;}
     .badge-build-mask-preview:focus-visible {outline:2px solid #80bfff;outline-offset:2px;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel {height:auto!important;min-height:0!important;max-height:none!important;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel [data-color-group-id] {height:46px!important;min-height:46px!important;grid-template-rows:1fr!important;grid-template-columns:122px 90px minmax(0,1fr) auto!important;align-items:center;gap:8px!important;padding:8px!important;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel [data-color-group-id] > div {display:contents!important;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel [data-color-group-id] > div > span {display:none!important;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel [data-color-group-id] > div:nth-child(2) > label {display:flex!important;grid-column:4;align-items:center;gap:8px!important;padding:0!important;border:0!important;background:transparent!important;white-space:nowrap;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel [data-color-group-id] > div:nth-child(2) > label > span {display:inline!important;order:-1;font-size:12px;color:#c5c9cf;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel input[type="checkbox"] {appearance:none!important;-webkit-appearance:none!important;position:relative;grid-column:4;width:34px!important;height:20px!important;margin:0!important;border:1px solid #7f8993;border-radius:999px;background:#454e57;cursor:pointer;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel input[type="checkbox"]::after {content:'';position:absolute;width:14px;height:14px;left:2px;top:2px;border-radius:50%;background:#e5e9ed;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel input[type="checkbox"]:checked {background:#25a990;border-color:#39c8b1;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel input[type="checkbox"]:checked::after {left:16px;background:white;}
-    [data-badge-build="1"] .daelab-multi-color-mask-v1-panel input[type="checkbox"]:focus-visible {outline:2px solid #80bfff;outline-offset:2px;}
     [data-badge-build="1"] .daelab-badge-material-region-v1-panel {height:auto!important;min-height:0!important;max-height:none!important;container-type:inline-size;}
     [data-badge-material-compact] {height:auto!important;min-height:46px!important;max-height:none!important;display:block!important;padding:8px!important;}
     .badge-material-compact-line {display:grid;grid-template-columns:36px 108px 74px 110px minmax(150px,1fr) 26px;gap:8px;align-items:center;}
@@ -1304,57 +1333,49 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     style.textContent += `
     [data-badge-generation-in-view]:not([data-badge-color-picking]) > .badge-build-workspace {position:relative;top:auto;}
     [data-badge-refined-ui][data-badge-generation-in-view]:not([data-badge-color-picking]) {--badge-reference-height:0px!important;}
-    [data-badge-refined-ui] {overflow-anchor:none;scroll-padding-top:calc(var(--badge-tabs-height,48px) + var(--badge-feature-heading-height,0px) + var(--badge-reference-height,0px) + 12px);scroll-padding-bottom:24px;}
+    [data-badge-refined-ui] {overflow-anchor:none;scroll-padding-top:calc(var(--badge-tabs-height,48px) + var(--badge-reference-height,0px) + 12px);scroll-padding-bottom:24px;}
     [data-badge-refined-ui] > .badge-build-workspace {box-sizing:border-box;margin:16px 8px 0;padding:12px;border:1px solid #46535d;border-bottom:0;border-radius:12px 12px 0 0;background:#20282e;}
     [data-badge-refined-ui][data-badge-local] > .badge-build-workspace,
     [data-badge-refined-ui] > .badge-build-workspace[data-reference-open="false"] {border-bottom:1px solid #46535d;border-radius:12px;}
     [data-refined-reference] > .badge-local-block-heading {display:flex;align-items:center;justify-content:space-between;width:100%;max-width:none;border:0;background:transparent;padding:0 0 10px;font-size:14px;font-weight:600;text-align:left;}
     [data-refined-reference][data-reference-open="false"] > :not(.badge-local-block-heading) {display:none!important;}
     [data-refined-reference][data-reference-open="false"] > .badge-local-block-heading {padding-bottom:0;}
-    [data-badge-build-split] > :is(.badge-base-original,.badge-feature-list) {
+    [data-badge-build-split] > .badge-base-original {
         flex:none;min-width:0;margin:12px 8px 0;padding:var(--cnl-app-section-padding);border:1px solid var(--badge-border);
         border-radius:12px;background:var(--badge-surface);color:var(--badge-text);
     }
     [data-badge-build-split] > .cnl-generation-panel {margin-top:12px;}
     [data-badge-build-split] {display:flex;flex-direction:column;reading-flow:flex-visual;}
     [data-badge-build-split] > * {flex-shrink:0;}
-    [data-badge-build-split] > [data-daelab-app-layout-owned="tabs"] {order:-4;}
-    [data-badge-build-split] > .badge-base-original {order:-3;}
-    [data-badge-build-split] > .badge-feature-list {order:-2;}
-    [data-badge-build-split] > .badge-feature-list[data-background-open] {
-        padding-bottom:0;border-bottom:0;border-radius:12px 12px 0 0;
-    }
-    [data-badge-build-split][data-badge-color-picking] > .badge-feature-list[data-background-open] {
-        position:sticky;top:var(--badge-tabs-height,48px);z-index:12;
-    }
-    [data-badge-build-split]:not([data-badge-color-picking]):has(> .badge-feature-list[data-background-open]) {
-        scroll-padding-top:calc(var(--badge-tabs-height,48px) + 12px);
-    }
-    /* The App Mode host owns this widget and may remount its content on resize. */
+    [data-badge-build-split] > [data-daelab-app-layout-owned="tabs"] {order:-100;}
+    [data-badge-build-split] > .badge-base-original {order:-90;}
+    [data-badge-build-split] > .badge-feature-list {display:contents;}
+    [data-badge-build-split] :is(.badge-feature-heading,.badge-feature-end,.cnl-feature-row,.badge-feature-content,.badge-feature-detail-end),
     [data-badge-build-split] > [data-badge-build-list] {
-        order:-1;margin:0 8px;padding:0 var(--cnl-app-section-padding) var(--cnl-app-section-padding);
-        border:1px solid var(--badge-border);border-top:0;border-radius:0 0 12px 12px;
-        background:var(--badge-surface);container-type:inline-size;
+        margin-inline:8px;min-width:0;
+        border-inline:1px solid var(--badge-border);
     }
+    [data-badge-build-split] :is(.badge-feature-heading,.badge-feature-end,.cnl-feature-row) {background:var(--badge-surface);}
+    .badge-feature-heading {
+        order:-80;margin-block:12px 0;padding:var(--cnl-app-section-padding) var(--cnl-app-section-padding) 8px;
+        border-top:1px solid var(--badge-border);border-radius:12px 12px 0 0;
+        color:var(--badge-text);font:600 var(--cnl-app-title-size)/1.5 var(--cnl-app-font)!important;
+    }
+    .badge-feature-end {
+        order:-10;padding-block-end:var(--cnl-app-section-padding);
+        border-bottom:1px solid var(--badge-border);border-radius:0 0 12px 12px;
+    }
+    [data-badge-build-split] > [data-badge-build-list] {container-type:inline-size;}
     [data-badge-build-split] > [data-badge-build-list] > :has(> [data-testid="builder-widget-label"]) {padding-inline:0;}
     [data-badge-build-split] > [data-badge-build-list] .lg-node-widgets {padding-inline:0;padding-block-end:0;}
     [data-badge-build-split] > [data-badge-build-list] .lg-node-widget .col-span-2:has(.daelab-multi-color-mask-v1-panel) {
         grid-column:1 / -1;
     }
-    [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel {overflow:visible!important;}
-    [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel > :first-child {
-        flex-wrap:wrap;height:auto!important;
-    }
-    [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel [data-color-group-id] {
-        height:auto!important;grid-template-columns:minmax(0,122px) minmax(0,90px) 1fr auto!important;
-    }
-    @container (max-width:400px) {
-        [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel [data-color-group-id] {
-            grid-template-columns:minmax(0,1fr) minmax(0,90px)!important;grid-template-rows:auto auto!important;
-        }
-        [data-badge-build-split] > [data-badge-build-list] .daelab-multi-color-mask-v1-panel [data-color-group-id] > div:nth-child(2) > label {
-            grid-column:1/-1;justify-self:end;
-        }
+    [data-badge-build-split] > [data-badge-build-list][data-widget-key$=":47:multi_color_mask_v1_panel"]
+        :is(.dae-mask-group-output,.daelab-multi-color-mask-v1-count),
+    [data-badge-build-split] > [data-badge-build-list][data-widget-key$=":47:multi_color_mask_v1_panel"]
+        > :has(> [data-testid="builder-widget-label"]) {
+        display:none!important;
     }
     [data-badge-build-split] :is(.badge-base-original,.badge-feature-list)[hidden],
     .badge-base-original [hidden],.badge-feature-list [hidden] {display:none!important;}
@@ -1362,44 +1383,30 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
         display:flex;align-items:center;justify-content:space-between;width:100%;border:0;padding:0;
         background:transparent;color:var(--badge-text);text-align:left;cursor:pointer;
     }
-    .badge-feature-list > h3 {
-        margin:0;font:600 var(--cnl-app-title-size)/1.5 var(--cnl-app-font)!important;
-    }
     .badge-base-reference-heading::after {
         content:'';flex:0 0 9px;height:9px;margin-inline:3px;border-right:2px solid currentColor;
         border-bottom:2px solid currentColor;transform:rotate(-45deg);
     }
     .badge-base-reference-heading[aria-expanded="true"]::after {transform:translateY(-2px) rotate(45deg);}
     .badge-base-reference-actions {margin-block:8px;}
-    .badge-base-reference-frame {
-        display:grid;place-items:center;min-height:64px;border:1px dashed var(--badge-border);
-        border-radius:8px;background:repeating-conic-gradient(#282d32 0% 25%,#343b42 0% 50%) 50% / 18px 18px;
-    }
+    .badge-base-reference-frame {display:grid;place-items:center;min-height:64px;}
     .badge-base-reference-frame img {display:block;max-width:100%;max-height:min(24vh,220px);object-fit:contain;}
-    .badge-base-reference-frame span {padding:12px;}
     .badge-base-reference-status:not(:empty) {margin-top:8px;color:var(--badge-muted);overflow-wrap:anywhere;}
-    .badge-feature-list {display:flex;flex-direction:column;gap:8px;}
-    .badge-feature-list > .badge-build-sections {margin:0;}
-    .badge-feature-list:not([data-background-open]) > .badge-build-sections[data-expanded] {
-        position:sticky;top:var(--badge-tabs-height,48px);z-index:12;background:var(--badge-surface);
-    }
-    [data-badge-build-split] .badge-feature-list .badge-build-capsule > button {padding-inline:5px;}
-    [data-badge-build-split] .badge-feature-list .badge-build-capsule > button::after {margin-inline-start:4px;}
-    [data-badge-build-split] .badge-feature-list .badge-build-capsule-switch {
-        width:28px;flex-basis:28px;margin-inline-end:4px;
-    }
-    [data-badge-build-split] .badge-feature-list .badge-build-capsule-switch:checked::after {left:12px;}
-    .badge-feature-list .badge-build-capsule > button:disabled {opacity:.55;cursor:default;}
-    .badge-base-original :focus-visible,.badge-feature-list :focus-visible {outline:2px solid var(--badge-focus);outline-offset:2px;}
-    .badge-feature-content {min-width:0;}
+    .badge-base-original :focus-visible {outline:2px solid var(--badge-focus);outline-offset:2px;}
     .badge-feature-content > .badge-build-workspace {
-        position:sticky;top:calc(var(--badge-tabs-height,48px) + var(--badge-feature-heading-height,0px));
-        z-index:11;padding:8px 0;background:var(--badge-surface);
+        position:sticky;top:var(--badge-tabs-height,48px);z-index:11;
+        padding:8px;background:var(--badge-control);
     }
-    .badge-feature-list[data-background-open] .badge-feature-content > .badge-build-workspace {position:static;}
+    .badge-feature-content[data-background-preview] > .badge-build-workspace {position:static;}
+    [data-badge-color-picking] .badge-feature-content[data-background-preview] {
+        position:sticky;top:var(--badge-tabs-height,48px);z-index:12;
+    }
     .badge-feature-content .badge-reference-resize {margin-inline:0;}
-    .badge-feature-content > .badge-height-board {padding:0;}
-    .badge-feature-content .badge-build-bar > [role="status"]:empty {display:none;}
+    .badge-feature-content > .badge-height-board {padding:0 8px;}
+    .badge-feature-content .badge-build-bar > [role="status"]:empty,
+    .badge-feature-content[data-background-preview] .badge-build-bar:not(:has(> :not([hidden], [role="status"]:empty))) {
+        display:none;
+    }
     [data-badge-refined-ui] .badge-local-block-start {margin-top:16px;}
     [data-badge-refined-ui] .badge-height-add-tier {display:block;width:100%;padding:10px;margin-top:12px;border:1px dashed #657985;border-radius:8px;background:#26343c;color:#e4eaee;cursor:pointer;}
     [data-badge-refined-ui] .badge-height-add-tier:disabled {opacity:.4;cursor:default;}

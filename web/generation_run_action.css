@@ -1,0 +1,9 @@
+[data-cnl-run-action] {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+}
+[data-cnl-run-action]::before {
+  content:""; flex:0 0 1em; block-size:1em; background:currentColor;
+  mask:var(--cnl-run-icon) center / contain no-repeat;
+}
+[data-cnl-run-action="start"] { --cnl-run-icon:url('./vendor/prompt-optimization-shared/vendor/remixicon/play-fill.svg'); }
+[data-cnl-run-action="stop"] { --cnl-run-icon:url('./vendor/remixicon/stop-fill.svg'); }

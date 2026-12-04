@@ -1,3 +1,19 @@
+.cnl-reference-frame {
+    min-width:0; border:1px dashed var(--badge-border); border-radius:8px; overflow:hidden;
+    background:repeating-conic-gradient(#282d32 0% 25%,#343b42 0% 50%) 50% / 18px 18px;
+}
+.cnl-reference-frame:has(> .cnl-reference-empty:not([hidden])) {
+    display:grid; place-items:center;
+}
+.cnl-reference-frame:not([data-cnl-preview-sized]):has(> .cnl-reference-empty:not([hidden])) {
+    min-height:clamp(128px, 32vh, 240px);
+}
+.cnl-reference-empty {
+    padding:12px; text-align:center; overflow-wrap:anywhere;
+    color:var(--badge-text);
+    font:400 var(--cnl-app-body-size, 14px)/1.5 var(--cnl-app-font, sans-serif);
+}
+
 .cnl-reference-toolbar {
     display:flex; align-items:center; gap:6px; flex:1; min-width:0;
 }

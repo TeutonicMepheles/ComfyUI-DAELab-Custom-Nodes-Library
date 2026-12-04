@@ -69,10 +69,115 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
     use.hidden = true;
     const library = element('div', footer, 'cnl-app-result-library');
 
+    const menu = element('div', panel, 'cnl-app-result-menu');
+    menu.popover = 'auto';
+    const deleteSelection = element('button', menu);
+    deleteSelection.type = 'button';
+    const releaseMenu = bindCreativeButton(deleteSelection);
+    const notifications = element('div', panel, 'cnl-app-result-notifications');
+    const closeNotifications = new Set();
+    const marked = new Set();
+    let anchor, contextTile, currentGroups, currentStage;
+
     let records = [], selected, orderSignature, pickedKey, onUse;
     let resize, resizeStage;
     let releases = [];
     const recordKey = (stage, image) => stage + ':' + imageKey(image);
+    function pick(key, event = {}) {
+        const toggle = event.ctrlKey || event.metaKey;
+        const start = records.findIndex(record => record.key === anchor);
+        if (!toggle) marked.clear();
+        if (event.shiftKey && start >= 0) {
+            const end = records.findIndex(record => record.key === key);
+            for (const record of records.slice(Math.min(start, end), Math.max(start, end) + 1)) {
+                marked.add(record.key);
+            }
+        } else {
+            if (toggle && marked.has(key)) marked.delete(key);
+            else marked.add(key);
+            anchor = key;
+        }
+        pickedKey = key;
+        showSelection();
+    }
+
+    function focusCurrent() {
+        (library.querySelector('[data-current]') || empty).focus({ preventScroll: true });
+    }
+
+    function notifyRemoved(keys) {
+        const toast = element('div', notifications, 'cnl-app-result-toast');
+        const message = element('span', toast);
+        message.setAttribute('role', 'status');
+        const undo = element('button', toast, '', '撤销');
+        undo.type = 'button';
+        const release = bindCreativeButton(undo);
+        let timer;
+        function close() {
+            clearTimeout(timer);
+            release();
+            toast.remove();
+            closeNotifications.delete(close);
+        }
+        function expire() {
+            if (toast.matches(':hover, :focus-within')) timer = setTimeout(expire, 1000);
+            else close();
+        }
+        closeNotifications.add(close);
+        timer = setTimeout(expire, 8000);
+        message.textContent = `已从结果列表删除 ${keys.length} 张图片`;
+        undo.onclick = () => {
+            close();
+            if (!live()) return;
+            const marker = graph.extra[REGION_KEY];
+            const restored = new Set(keys);
+            marker.removedResultKeys = (marker.removedResultKeys ?? []).filter(key => !restored.has(key));
+            captureHistory();
+            view.update(currentGroups, currentStage, onUse);
+            focusCurrent();
+        };
+    }
+
+    function remove(keys) {
+        if (!live() || !keys.length) return;
+        const marker = graph.extra[REGION_KEY];
+        const previous = Array.isArray(marker.removedResultKeys) ? marker.removedResultKeys : [];
+        const alreadyRemoved = new Set(previous);
+        keys = keys.filter(key => !alreadyRemoved.has(key));
+        if (!keys.length) return;
+        marker.removedResultKeys = [...previous, ...keys];
+        for (const key of keys) marked.delete(key);
+        menu.hidePopover();
+        captureHistory();
+        view.update(currentGroups, currentStage, onUse);
+        notifyRemoved(keys);
+        focusCurrent();
+    }
+
+    empty.tabIndex = -1;
+    menu.onkeydown = event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.hidePopover();
+        contextTile?.focus({ preventScroll: true });
+    };
+    deleteSelection.onclick = () => remove([...marked]);
+    library.oncontextmenu = event => {
+        const item = event.target.closest('[data-result-item]');
+        if (!item && !marked.size) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (item && !marked.has(item.dataset.resultItem)) pick(item.dataset.resultItem);
+        contextTile = item?.querySelector('button[data-result-key]') || library.querySelector('[data-current]');
+        deleteSelection.textContent = '删除选中结果（' + marked.size + '）';
+        if (!menu.matches(':popover-open')) menu.showPopover();
+        const bounds = menu.getBoundingClientRect();
+        menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - bounds.width)) + 'px';
+        menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - bounds.height)) + 'px';
+        deleteSelection.focus({ preventScroll: true });
+    };
+
     const displayImage = (parent, image) => {
         const img = element('img', parent);
         img.src = imageURL(buildImageViewPath(image));
@@ -102,13 +207,15 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
         if ((!horizontal && !vertical) || !tile.matches('button[data-result-key]')) return;
         event.preventDefault();
         event.stopPropagation();
-        const strip = tile.parentElement;
-        const column = Array.from(strip.children).indexOf(tile);
+        const strip = tile.parentElement.parentElement;
+        const column = Array.from(strip.children).indexOf(tile.parentElement);
         const nextStrip = vertical ? strip.parentElement[vertical]?.querySelector('.cnl-app-result-strip') : strip;
         if (!nextStrip) return;
         const next = nextStrip.children[vertical ? Math.min(column, nextStrip.children.length - 1) : column + horizontal];
-        next?.focus();
-        next?.click();
+        const button = next?.querySelector('button[data-result-key]');
+        if (!button) return;
+        button.focus();
+        pick(button.dataset.resultKey, event);
     };
 
     function showSelection() {
@@ -118,10 +225,18 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
         footer.hidden = !selected;
         use.hidden = !selected || !onUse;
         for (const tile of library.querySelectorAll('button[data-result-key]')) {
-            tile.setAttribute('aria-pressed', String(tile.dataset.resultKey === pickedKey));
+            tile.setAttribute('aria-pressed', String(marked.has(tile.dataset.resultKey)));
+            tile.toggleAttribute('data-current', tile.dataset.resultKey === pickedKey);
         }
-        if (!selected || frame.dataset.resultKey === selected.key) return;
-        library.querySelector('button[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (!selected) {
+            delete frame.dataset.resultKey;
+            resize?.dispose();
+            resizeStage = undefined;
+            frame.replaceChildren();
+            return;
+        }
+        if (frame.dataset.resultKey === selected.key) return;
+        library.querySelector('button[data-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         frame.dataset.resultKey = selected.key;
         frame.replaceChildren();
         const { image, title } = selected;
@@ -152,8 +267,14 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
         }, { once: true });
     }
 
-    return {
+    const view = {
         update(groups, activeStage, apply) {
+            currentGroups = groups;
+            currentStage = activeStage;
+            const removedKeys = graph.extra[REGION_KEY].removedResultKeys;
+            const removed = new Set(Array.isArray(removedKeys) ? removedKeys : []);
+            groups = groups.map(group => ({ ...group, images: group.images.filter(image =>
+                !removed.has(recordKey(group.stage, image))) })).filter(group => group.images.length);
             const useChanged = apply !== onUse;
             onUse = apply;
             const signature = JSON.stringify(groups);
@@ -162,9 +283,15 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
                 const existed = new Set(records.map(record => record.key));
                 records = groups.flatMap(({ stage, title, images }) => images.map(image =>
                     ({ stage, title, image, key: recordKey(stage, image) })));
+                const remaining = new Set(records.map(record => record.key));
+                for (const key of marked) if (!remaining.has(key)) marked.delete(key);
                 const latest = orderSignature && records.find(record => !existed.has(record.key));
                 if (latest || !records.some(record => record.key === pickedKey)) {
                     pickedKey = (latest || records.find(record => record.stage === activeStage) || records[0])?.key;
+                    if (!marked.size && pickedKey) {
+                        marked.add(pickedKey);
+                        anchor = pickedKey;
+                    }
                 }
                 orderSignature = signature;
                 releases.forEach(release => release());
@@ -182,14 +309,21 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
                     const strip = element('div', group, 'cnl-app-result-strip');
                     for (const image of images) {
                         const key = recordKey(stage, image);
-                        const tile = element('button', strip);
+                        const item = element('div', strip, 'cnl-app-result-item');
+                        item.dataset.resultItem = key;
+                        const tile = element('button', item);
                         tile.type = 'button';
                         tile.dataset.resultKey = key;
                         tile.setAttribute('aria-label', '查看 ' + image.filename);
                         const thumbnail = displayImage(tile, image);
                         thumbnail.loading = 'lazy';
-                        tile.onclick = () => { pickedKey = key; showSelection(); };
-                        releases.push(bindCreativeButton(tile));
+                        tile.onclick = event => pick(key, event);
+                        const removeTile = element('button', item, 'cnl-app-result-delete');
+                        removeTile.type = 'button';
+                        removeTile.title = '删除此结果';
+                        removeTile.setAttribute('aria-label', '删除 ' + image.filename);
+                        removeTile.onclick = () => remove([key]);
+                        releases.push(bindCreativeButton(tile), bindCreativeButton(removeTile));
                     }
                     strip.scrollLeft = offsets.get(stage) ?? 0;
                 }
@@ -200,8 +334,11 @@ export function createAppResultView(host, graph, imageURL, live, captureHistory)
             resize?.dispose();
             releases.forEach(release => release());
             releaseUse();
+            releaseMenu();
+            closeNotifications.forEach(close => close());
             host.removeAttribute('data-cnl-app-results');
             panel.remove();
         },
     };
+    return view;
 }

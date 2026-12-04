@@ -1,8 +1,9 @@
 import { isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
-import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=compact-reference';
+import { createExhibitionReferenceCard } from './exhibition_reference_card.mjs?v=reference-clear-focus';
 import { changeGenerationGraph, generationFold, generationUiState } from './generation_ui_model.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
+import { createFeatureRow, featureAfterToggle } from './app_feature_list.mjs';
 import { previewHeightSetting } from './preview_resize.mjs';
 
 // These IDs belong to BooleanListHierarchy in the distributed exhibition workflow.
@@ -99,7 +100,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', '功能列表');
     const options = element('div', 'cnl-expo-options');
-    const detailEnd = element('div', 'cnl-expo-detail-end');
+    const detailEnd = element('div', 'cnl-expo-detail-end cnl-feature-detail cnl-feature-detail-end');
     detailEnd.setAttribute('aria-hidden', 'true');
     const methods = element('fieldset', 'cnl-expo-methods');
     methods.append(element('legend', '', '元素分割方式'));
@@ -179,7 +180,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
     }
 
     function makeSwitch(key, label, afterChange) {
-        const input = element('input', 'cnl-expo-switch');
+        const input = element('input', 'cnl-feature-switch');
         input.type = 'checkbox';
         input.setAttribute('role', 'switch');
         input.setAttribute('aria-label', label);
@@ -198,29 +199,18 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
     // Interleave feature headings and their widget rows in the host's flex layout.
     const featureOrders = new Map(groups.map(([key], index) => [key, -70 + index * 10]));
     const controls = groups.map(([key, label, children]) => {
-        const chip = element('div', 'cnl-expo-chip');
-        chip.style.setProperty(FEATURE_ORDER, featureOrders.get(key));
-        const toggle = makeSwitch(key, label + '启用', checked => {
-            if (children && checked) {
-                generationUiState(graph).exhibitionDetails = key;
-            } else if (!checked && savedSection() === key) {
-                generationUiState(graph).exhibitionDetails = null;
-            }
+        const control = createFeatureRow({
+            label, expandable: Boolean(children),
+            onToggle(checked) {
+                if (!hierarchy.setItemValue(IDS[key], checked)) return;
+                generationUiState(graph).exhibitionDetails = featureAfterToggle(savedSection(), key, checked, Boolean(children));
+                captureHistory();
+            },
+            onDisclosure(open) { setSection(open ? key : null); },
         });
-        const title = element(children ? 'button' : 'span', 'cnl-expo-chip-title', label);
-        if (children) {
-            title.type = 'button';
-            title.onclick = () => setSection(savedSection() === key ? null : key);
-            title.append(element('span', 'cnl-expo-chevron'));
-            title.lastChild.setAttribute('aria-hidden', 'true');
-            releases.push(bindCreativeButton(title));
-            chip.append(toggle, title);
-        } else {
-            const labelRow = element('label', 'cnl-expo-switch-label');
-            labelRow.append(toggle, title);
-            chip.append(labelRow);
-        }
-        bar.append(chip);
+        control.element.style.setProperty(FEATURE_ORDER, featureOrders.get(key));
+        bar.append(control.element);
+        releases.push(control.dispose);
         const choices = (children ?? []).map(([id, text]) => {
             const row = element('label', 'cnl-expo-option', text);
             const input = makeSwitch(id, text);
@@ -228,7 +218,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
             options.append(row);
             return { id, row, input };
         });
-        return { key, chip, title, toggle, choices, expandable: Boolean(children) };
+        return { key, control, choices };
     });
 
     const methodsRow = element('div', 'cnl-expo-methods-row');
@@ -241,6 +231,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         [methodsRow, 'element-methods'], [advancedRow, 'element-fold'],
     ];
     for (const [node, position] of ownedRows) {
+        if (['options', 'element-methods', 'element-fold'].includes(position)) node.classList.add('cnl-feature-detail');
         node.setAttribute(ROW, position);
         node.style.cssText = palette;
     }
@@ -250,6 +241,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
             if (keep?.has(row)) continue;
             row.removeAttribute(ROW);
             row.removeAttribute(HIDDEN);
+            row.classList.remove('cnl-feature-detail');
             row.style.removeProperty(FEATURE_ORDER);
             rows.delete(row);
         }
@@ -298,7 +290,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         if (advanced.getAttribute('aria-expanded') !== String(advancedOpen)) {
             advanced.setAttribute('aria-expanded', String(advancedOpen));
         }
-        root.toggleAttribute(WORKSPACE, true);
+        root.setAttribute(WORKSPACE, v2 ? 'v2' : '');
         const keep = new Set();
         function assign(row, position, hide = false, feature) {
             if (!row || row.parentElement !== root) return;
@@ -306,6 +298,7 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
             rows.add(row);
             if (row.getAttribute(ROW) !== position) row.setAttribute(ROW, position);
             row.toggleAttribute(HIDDEN, hide);
+            row.classList.toggle('cnl-feature-detail', Boolean(feature));
             orderDetails(row, feature);
         }
 
@@ -351,15 +344,9 @@ export function createExhibitionBuildWorkspace({ graph, root, hierarchy, capture
         clearRows(keep);
         restoreLabels(localizedLabels);
 
-        for (const { key, chip, title, toggle, choices, expandable } of controls) {
+        for (const { key, control, choices } of controls) {
             const open = expanded(key);
-            const checked = enabled(key);
-            toggle.checked = checked;
-            chip.toggleAttribute('data-disabled', !checked);
-            if (expandable) {
-                title.disabled = !checked;
-                if (title.getAttribute('aria-expanded') !== String(open)) title.setAttribute('aria-expanded', String(open));
-            }
+            control.update({ checked: enabled(key), expanded: open });
             for (const { id, row, input } of choices) {
                 row.hidden = !open;
                 input.checked = enabled(id);

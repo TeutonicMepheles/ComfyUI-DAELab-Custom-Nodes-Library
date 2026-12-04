@@ -11,23 +11,23 @@ export const DEFAULT_CONFIG = Object.freeze({ ratio: '1:1', tier: '1K', width: 1
 
 export function badgeExecutionSize(width, height, modelSizes) {
     const size = width + 'x' + height;
-    return SIZE_PRESETS.includes(size) && modelSizes.includes(size) ? size : 'Custom';
+    return modelSizes.includes(size) ? size : 'Custom';
 }
 
 export function badgeBuildPriceParameters(request, modelSizes) {
     const { width, height, quality, count, seed } = request;
-    const size = badgeExecutionSize(width, height, modelSizes);
+    const size = request.size === 'auto' ? 'auto' : badgeExecutionSize(width, height, modelSizes);
     const references = request.prompt_only ? 0 : Number(Boolean(request.image)) + Number(request.height_board != null);
     return { parameters: { size, width, height, quality, count, seed, background: 'opaque' }, references };
 }
 const gcd = (a, b) => b ? gcd(b, a % b) : a;
-export function classifyPresets(sizes = SIZE_PRESETS) {
+export function classifyPresets(sizes = SIZE_PRESETS, maxEdge = 2048) {
     return sizes.flatMap(size => {
         if (!/^\d+x\d+$/.test(size)) return [];
         const [width, height] = size.split('x').map(Number), divisor = gcd(width, height);
         const ratio = `${width / divisor}:${height / divisor}`, edge = Math.max(width, height);
-        if (!RATIOS.includes(ratio) || edge > 2048) return [];
-        return [{ size, width, height, ratio, tier: edge <= 1536 ? '1K' : '2K' }];
+        if (!RATIOS.includes(ratio) || edge > maxEdge) return [];
+        return [{ size, width, height, ratio, tier: edge <= 1536 ? '1K' : edge <= 3072 ? '2K' : '4K' }];
     });
 }
 // Badge 8.7 can send custom dimensions beyond the model's fixed size enum.

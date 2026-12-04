@@ -1,0 +1,93 @@
+.dae-mask-group-panel {
+    box-sizing:border-box; min-width:0; width:100%; overflow:hidden;
+    border:1px solid #36393f; border-radius:6px; background:#202226;
+}
+.dae-mask-group-toolbar {
+    min-height:34px; display:flex; align-items:center; flex-wrap:wrap;
+    gap:6px; padding:4px 6px; box-sizing:border-box;
+}
+.dae-mask-group-output { display:flex; align-items:center; gap:6px; }
+.dae-mask-group-action:disabled { opacity:.35; cursor:not-allowed; }
+.dae-mask-group-list {
+    min-width:0; display:flex; flex-direction:column; gap:2px; padding:4px 6px;
+}
+.dae-mask-group-row {
+    box-sizing:border-box; min-width:0; min-height:64px; display:grid;
+    grid-template-rows:26px 26px; gap:4px; padding:3px 6px;
+    border:1px solid #3f4248; border-radius:6px; background:#23262a;
+}
+.dae-mask-group-fields,.dae-mask-group-invert-row {
+    min-width:0; display:grid; align-items:center; gap:6px;
+    grid-template-columns:52px minmax(0,1fr);
+}
+.dae-mask-group-fields { grid-template-columns:52px minmax(110px,1fr) 96px; }
+:is(.dae-mask-group-fields,.dae-mask-group-invert-row) > span {
+    color:#c5c9cf; font:11px sans-serif; white-space:nowrap;
+}
+.dae-mask-group-invert {
+    height:26px; display:flex; align-items:center; gap:7px; box-sizing:border-box;
+    padding:0 8px; border:1px solid #45484e; border-radius:5px;
+    background:#292c31; color:#d7dade; font:11px sans-serif; cursor:pointer;
+}
+.dae-mask-group-invert > input { width:14px; height:14px; margin:0; accent-color:#4ca2d9; }
+
+:is([data-badge-build="1"] .dae-mask-group-panel,.dae-mask-group-panel[data-compact]) {
+    container-type:inline-size;
+    height:auto!important; min-height:0!important; max-height:none!important; overflow:visible;
+}
+:is([data-badge-build="1"] .dae-mask-group-panel,.dae-mask-group-panel[data-compact]) .dae-mask-group-row {
+    min-height:46px; padding:8px; gap:8px; align-items:center;
+    grid-template: auto / minmax(0,122px) minmax(0,90px) minmax(0,1fr);
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) :is(.dae-mask-group-fields,.dae-mask-group-invert-row) {
+    display:contents;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) :is(.dae-mask-group-fields,.dae-mask-group-invert-row) > span {
+    display:none;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert {
+    grid-column:3; justify-self:end; padding:0; border:0; background:transparent;
+    font:400 var(--cnl-app-support-size,12px)/1.5 var(--cnl-app-font,sans-serif);
+    white-space:nowrap;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert > span { order:-1; }
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert > input {
+    appearance:none; position:relative; flex:none; width:34px; height:20px; margin:0; padding:0;
+    border:1px solid #7f8993; border-radius:999px; background:#454e57; cursor:pointer;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert > input::after {
+    content:''; position:absolute; width:14px; height:14px; left:2px; top:2px;
+    border-radius:50%; background:#e5e9ed;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert > input:checked {
+    background:#25a990; border-color:#39c8b1;
+}
+:is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert > input:checked::after {
+    left:16px; background:white;
+}
+.dae-mask-group-panel :focus-visible {
+    outline:2px solid var(--badge-focus,#80bfff)!important; outline-offset:2px;
+}
+.dae-mask-group-row:focus-visible { outline-offset:-3px; }
+.cnl-image-editing .dae-mask-group-panel :is(input,button) { min-height:0; }
+
+@container (width < 25rem) {
+    :is([data-badge-build="1"] .dae-mask-group-panel,.dae-mask-group-panel[data-compact]) .dae-mask-group-row {
+        grid-template: auto auto / minmax(0,1fr) minmax(0,90px);
+    }
+    :is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert {
+        grid-column:1/-1;
+    }
+}
+
+@container (width < 15rem) {
+    :is([data-badge-build="1"] .dae-mask-group-panel,.dae-mask-group-panel[data-compact]) .dae-mask-group-row {
+        grid-template-columns:minmax(0,80px) minmax(0,1fr);
+    }
+    :is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-fields > [data-daelab-color-control] {
+        grid-column:1/-1;
+    }
+    :is([data-badge-build="1"],.dae-mask-group-panel[data-compact]) .dae-mask-group-invert {
+        grid-column:2;
+    }
+}

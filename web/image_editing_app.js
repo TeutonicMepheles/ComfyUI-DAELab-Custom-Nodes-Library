@@ -458,12 +458,6 @@ function mount(graph, root, stage, marker) {
     scope?.row.classList.add('cnl-edit-segmented-choices');
     maskTabs?.row.classList.add('cnl-edit-method-choices');
     const maskActions = methodBar && element('div',methodBar,null,'cnl-edit-mask-actions');
-    const brushControls = maskActions && element('div',maskActions,null,'cnl-edit-brush-controls');
-    const brush = brushControls && button(brushControls,'补绘画笔',()=>{
-        tool=tool==='brush' && !previewingMask?'':'brush';
-        previewingMask=false;
-        render();
-    },'brush-line');
     const previewMask = maskActions && button(maskActions,'预览遮罩',()=>{
         previewingMask=!previewingMask;
         render();
@@ -568,6 +562,15 @@ function mount(graph, root, stage, marker) {
     const drawingTools = element('div',methodSettings ?? selection,null,'cnl-edit-drawing-tools');
     if (cutout) drawingTools.classList.add('cnl-edit-sam-actions');
     const negativeHint = samTools && element('span',drawingTools,'按住 Shift 键添加排除点','cnl-edit-hint');
+    const brush = !cutout && button(drawingTools,'补绘画笔',()=>{
+        tool = tool === 'brush' && !previewingMask ? '' : 'brush';
+        previewingMask = false;
+        render();
+    },'brush-line');
+    if (brush) {
+        brush.classList.add('cnl-edit-brush-toggle');
+        brush.setAttribute('role','switch');
+    }
     const drawingActions = element('div',drawingTools,null,'cnl-edit-drawing-actions');
     if (cutout) {
         drawingActions.setAttribute('role','group');
@@ -578,21 +581,16 @@ function mount(graph, root, stage, marker) {
         if (cutout) draft().sam[draft().sam.mode==='bbox'?'boxes':'points'].pop();
         else draft().strokes[draft().position==='annotation'?'annotation':draft().maskKind].pop();
         changed();
-    },'arrow-go-back-line');
+    },'arrow-go-back-line',!cutout);
     const clearStroke = button(strokeControls,'清除标记',()=>{
         if (cutout) {draft().sam.boxes=[];draft().sam.points=[];}
         else draft().strokes[draft().position==='annotation'?'annotation':draft().maskKind]=[];
         changed();
-    },'eraser-line');
-    const polygonReset = cutout ? null : element('div',drawingActions,null,'cnl-edit-polygon-reset');
+    },'eraser-line',!cutout);
+    const polygonReset = !cutout && button(null,'重置多边形',()=>{draft().polygon=structuredClone(DEFAULT_POLYGON);draft().extraPolygons=[];changed();},'restart-line');
     if (polygonReset) {
-        for (const action of [clearStroke, undoStroke]) {
-            const label = action.querySelector('.cnl-edit-button-label').textContent;
-            action.setAttribute('aria-label', label);
-            action.title = label;
-        }
         strokeControls.append(undoStroke);
-        button(polygonReset,'重置多边形',()=>{draft().polygon=structuredClone(DEFAULT_POLYGON);draft().extraPolygons=[];changed();},'restart-line');
+        maskActions.insertBefore(polygonReset, previewMask);
     }
     panel.addEventListener('keydown',event=>{
         if (event.key!=='Escape' || !previewingMask && tool!=='sample') return;
@@ -606,7 +604,8 @@ function mount(graph, root, stage, marker) {
         label: '画笔大小', min: 4, max: 70, value: 18,
     });
     brushSize.classList.add('cnl-edit-brush-size');
-    drawingTools.insertBefore(brushSize, methodSettings ? drawingActions : null);
+    if (cutout) drawingTools.append(brushSize);
+    else strokeControls.prepend(brushSize);
     releases.push(disposeSize);
     size.addEventListener('input',render,{signal});
     const editor = createSelectionEditor(canvas,{update:changed,sample(value){
@@ -800,11 +799,10 @@ function mount(graph, root, stage, marker) {
         if (positionTools) {
             methodBar.hidden = !mask;
             methodSettings.toggleAttribute('data-annotation', annotation);
-            const sizeParent = mask ? brushControls : drawingTools;
-            if (brushSize.parentElement !== sizeParent) {
-                sizeParent.insertBefore(brushSize, mask ? brush : drawingActions);
-            }
-            brush.setAttribute('aria-pressed',String(tool==='brush' && !previewingMask));
+            const brushActive = tool==='brush' && !previewingMask;
+            brush.hidden = !mask;
+            brush.setAttribute('aria-checked',String(brushActive));
+            drawingActions.hidden = !annotation && !brushActive;
             previewMask.disabled=!loaded;
             previewMask.setAttribute('aria-pressed',String(previewingMask));
             methodSettings.setAttribute('aria-label',annotation ? '画笔设置' : polygon ? '多边形设置' : '颜色选区设置');
@@ -1136,7 +1134,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup,.cnl-expo-camera {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-result-undo',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-brush-layout',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=shared-camera-reference',import.meta.url).href;
         const font=element('link',document.head);

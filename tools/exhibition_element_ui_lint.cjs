@@ -1229,7 +1229,7 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     const color = button(methods, '颜色');
     const polygon = button(methods, '多边形');
     const preview = button(bar, '预览遮罩');
-    const brush = button(bar, '补绘画笔');
+    const brush = editor.getByRole('switch', { name: '补绘画笔' });
     const slider = editor.getByRole('slider', { name: '画笔大小' });
     const canvas = editor.locator('.cnl-edit-base-frame > canvas');
     const pressed = async (control, active) => assert.equal(await control.getAttribute('aria-pressed'), String(active));
@@ -1299,29 +1299,21 @@ async function checkLocalMaskToolbar(page, workflow, name) {
                 [bar, methods, preview, brush].map(locator => locator.boundingBox()));
             assert.ok(Math.abs(bounds.x - choices.x) <= 1, 'Mask choices must start at the left edge.');
             assert.ok(Math.abs(bounds.x + bounds.width - previewBox.x - previewBox.width) <= 1 &&
-                brushBox.x + brushBox.width < previewBox.x && Math.abs(previewBox.y - brushBox.y) <= 1,
-                'The preview must sit to the right of the brush.');
-            assert.ok(sidebar === 680 ? previewBox.y < choices.y + choices.height : previewBox.y >= choices.y,
-                'Only the narrow sidebar may wrap the tools.');
+                brushBox.y >= previewBox.y + previewBox.height, 'The brush must sit beneath the mask toolbar.');
             assert.ok(await bar.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+            await hidden(slider);
             await brush.press('Enter');
+            assert.equal(await brush.getAttribute('aria-checked'), 'true');
             await visible(slider);
-            const [track, activeBrush, activePreview] = await Promise.all(
-                [slider, brush, preview].map(locator => locator.boundingBox()));
-            assert.ok(track.x + track.width < activeBrush.x &&
-                Math.abs(track.y + track.height / 2 - activeBrush.y - activeBrush.height / 2) <= 1,
-                'The size slider must remain directly to the left of the brush.');
-            assert.ok(Math.abs(bounds.x + bounds.width - activePreview.x - activePreview.width) <= 1 &&
-                (activePreview.y > activeBrush.y || activePreview.x > activeBrush.x + activeBrush.width),
-                'The preview must follow the brush controls when the toolbar wraps.');
-            assert.ok(await bar.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
-            await slider.press('Tab');
-            assert.ok(await brush.evaluate(element => element.matches(':focus-visible')));
+            const [track, activeBrush] = await Promise.all([slider, brush].map(locator => locator.boundingBox()));
+            assert.ok(track.x >= activeBrush.x + activeBrush.width &&
+                Math.abs(track.y + track.height / 2 - activeBrush.y - activeBrush.height / 2) <= 2,
+                'The size slider must align to the right of the brush toggle.');
+            await brush.press('Tab');
+            assert.ok(await slider.evaluate(element => element.matches(':focus-visible')));
             await brush.press('Enter');
+            await hidden(slider);
         }
-        await brush.press('Tab');
-        assert.ok(await preview.evaluate(element => element.matches(':focus-visible') &&
-            getComputedStyle(element).outlineStyle !== 'none'));
     }
 
     const paint = async y => {
@@ -1343,10 +1335,10 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     const brushSize = await slider.inputValue();
     await paint(.12);
     await polygon.click();
-    await pressed(brush, true);
+    assert.equal(await brush.getAttribute('aria-checked'), 'true');
     await paint(.22);
     await preview.click();
-    await pressed(brush, false);
+    assert.equal(await brush.getAttribute('aria-checked'), 'false');
     const maskPixels = () => canvas.evaluate(element => [.12, .22].map(y =>
         element.getContext('2d').getImageData(element.width * .2, element.height * y, 1, 1).data[2]));
     const [dark, polygonStroke] = await maskPixels();

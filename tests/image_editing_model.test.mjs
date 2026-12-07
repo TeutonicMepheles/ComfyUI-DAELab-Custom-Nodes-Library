@@ -70,6 +70,39 @@ test('local edit dependencies contain a single send and keep the final output is
     assert.deepEqual(material['6'].inputs.prompt,['5',0]);
 });
 
+test('badge local material IDs use the native material prompt labels', () => {
+    const materialCatalog = {
+        baked_enamel: { label: '烤漆' },
+        transparent_lacquer: { label: '透明漆' },
+        satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
+        satin_silver: { label: '亚银', intrinsic_color_hex: '#c7cbd0' },
+        glitter: { label: '闪粉' },
+        rhinestone: { label: '水钻' },
+    };
+    for (const [materialId, material] of Object.entries(materialCatalog)) {
+        const output = compileEdit({
+            base, mask, guide, ...dimensions,
+            draft: { ...defaultDraft(), edit: 'material', material: materialId },
+            profile, seed: 3, kind: 'badge', materialCatalog,
+        });
+        if (material.intrinsic_color_hex) {
+            assert.equal(output['5'], undefined);
+            assert.match(output['6'].inputs.prompt, new RegExp(material.intrinsic_color_hex, 'i'));
+            if (materialId === 'satin_silver') {
+                assert.equal(output['10'].inputs.deterministic_fallback, true);
+                assert.equal(output['10'].inputs.preserve_optics, false);
+                assert.equal(output['10'].inputs.high_frequency_strength, 1);
+                assert.equal(output['10'].inputs.mid_frequency_strength, 1);
+            } else {
+                assert.equal(output['10'].inputs.deterministic_fallback, false);
+                assert.equal(output['10'].inputs.preserve_optics, true);
+            }
+        } else {
+            assert.equal(output['5'].inputs.material_id, material.label);
+        }
+    }
+});
+
 test('badge masked gold semantics preserve the model candidate without procedural fallback', () => {
     const materialCatalog = {
         satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
@@ -108,6 +141,8 @@ test('badge masked gold semantics preserve the model candidate without procedura
     assert.equal(material['10'].inputs.material_id, 'satin_gold');
     assert.equal(material['10'].inputs.deterministic_fallback, false);
     assert.equal(material['10'].inputs.preserve_optics, true);
+    assert.equal(material['5'], undefined);
+    assert.match(material['6'].inputs.prompt, /#C8A86B/i);
 });
 
 test('exhibition local editing saves four independent results with the selected quality', () => {

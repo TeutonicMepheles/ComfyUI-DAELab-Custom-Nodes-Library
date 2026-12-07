@@ -8,7 +8,7 @@ import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261119-build-m
 import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
 import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-1';
 import { applyCompactGroupSelection } from './compact_color_group_controls.mjs';
-import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs';
+import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs?v=20261208-threshold-fill';
 import { MAX_MASK_V1_GROUPS } from './multi_color_mask_v1_model.mjs?v=20260901-1';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
 import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';

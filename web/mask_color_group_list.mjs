@@ -8,7 +8,7 @@ export function styleMaskGroupPanel(panel) {
         const link = document.createElement('link');
         link.id = id;
         link.rel = 'stylesheet';
-        link.href = new URL('./mask_color_group_list.css', import.meta.url).href;
+        link.href = new URL('./mask_color_group_list.css?v=20261208-threshold-fill', import.meta.url).href;
         document.head.append(link);
     }
 }

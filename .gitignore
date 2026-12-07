@@ -17,3 +17,6 @@ frontend/test-results/
 # Local secrets
 .env
 .env.local
+
+# Local evidence and scratch data
+.local/

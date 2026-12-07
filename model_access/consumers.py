@@ -34,13 +34,14 @@ def register_consumers(access):
     access.register_adapter(IMAGE_ADAPTER, ComfyImage())
     common = {"qualities": ("low", "medium", "high"), "sizes": (*BADGE_SIZES, "Custom"), "background": ("opaque",)}
     edit = image_stage(maximum=1, sizes=("auto",), background=("auto",), mask=True)
+    badge_edit = image_stage(maximum=1, sizes=("auto",), background=("auto", "opaque"), mask=True)
     access.register_consumer("badge", {
         "build": image_stage(maximum=4, background=("opaque",)),
         "local": image_stage(mask=True, **common),
         "region_materials": image_stage(mask=True, **common),
         "studio": image_stage(**common),
         "color_map": image_stage(maximum=1, qualities=common["qualities"], sizes=("1024x1024",), background=("opaque",)),
-        "edit": edit,
+        "edit": badge_edit,
     })
     access.register_consumer("exhibition", {
         "build": image_stage(maximum=4),

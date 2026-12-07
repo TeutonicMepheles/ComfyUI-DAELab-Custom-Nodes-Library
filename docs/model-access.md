@@ -43,6 +43,8 @@ CNL 在 ComfyUI 启动时读取 [模型目录](../model_access/models/catalog.js
 
 查询结果的 `execution.nodeType` 来自执行适配器。支持 ComfyUI 原生节点的适配器用它定位宿主节点定义及 `price_badge`，无需在消费者维护模型到节点的映射。
 
+徽章与展厅共用独立图像编辑入口。徽章局部编辑允许 `background=auto|opaque`，以支持需要阻断透明候选的遮罩材质修改；展厅局部编辑继续仅允许 `auto`。该范围不改变原生节点可提供但工作流未授权的其他参数。
+
 `POST /prompt` 和 `POST /api/prompt` 在 ComfyUI 原生校验及节点替换之后检查实际入队图。徽章依据最终执行器类型和请求阶段选规则。展厅依据 `extra_data.extra_pnginfo.workflow.extra.daelabExhibitionUiV1` 及最终执行路径选规则，直接调用提交接口时也需保留工作流标记。入队前可判定的错误返回 400 和宿主格式的 `error`、`node_errors`。展厅的 `auto` 保留宽高连线，`Custom` 校验字面量、`PrimitiveInt` 及现有已知 `GetImageSize+` 来源。动态尺寸由原生图像节点在发出 API 请求前复核。Color ID Map 的运行时依赖可用后才判定命中，缓存未命中时在展开外部调用前校验权限。
 
 回滚到 CNL `20261119.2` 会移除此模块的环境策略和受管入队校验。旧版会保留现有环境文件，但运行时忽略它。

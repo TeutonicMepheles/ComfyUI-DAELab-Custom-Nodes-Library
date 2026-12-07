@@ -115,3 +115,10 @@ python tools/badge87_verify_outputs.py --workspace '<ComfyUI>' --comfy-core '<Co
 - 请求设置 `diagnostics: true` 时，将原始 RGBA、用于比较的 RGB、保色结果、最终合成、原图、遮罩及指标保存到 `output/Badge87/diagnostics/<id>/`。默认只返回诊断报告，不写阶段图，也不发送图库图片事件。`tools/badge87_e2e.py` 会收集运行时诊断。
 - 色块分区图复用原生成按钮、原任务队列与 `meta.gptColorMap` 状态，使用 `DAELAB.Badge87AuxiliaryImageV1` 复用原生 SaveImage 文件写入，但仅返回 `badge87_auxiliary_images`。前端从独立 `badge87_color_map` 节点读取，不进入 113 成品输出及左侧列表。已经存在的历史输出不删除。
 - 当前测试记录：`output/badge87-material-visibility-20260918/`，同一源图/同一选区的闪粉、亚银、透明漆均完成真实模型测试，保护区差异为零；复杂细边仍可能残留未选中的原色，需要单独处理范围识别。
+
+## 遮罩金色材质使用模型结果（2026-12-07）
+
+- #8.7 App Mode 的遮罩局部修改在徽章工作流中使用不透明生成背景。预设亚金、亚银，以及明确要求“替换／改为／呈现”金色或银色材质的语义描述，会进入 `BadgeMaterialConstraintV1`，不再把透明 RGBA 候选直接交给可见性诊断。
+- 约束节点使用 `preserve_optics` 保留模型候选的宽高光、明暗分布和材质纹理，只校正固有色色度；图像编辑流程明确禁用程序纹理回退。
+- 模型候选无效或变成大面积黑块时直接报错，不把中间阶段图或程序生成的替代纹理保存为成品。`DAELAB.Badge87MaterialDiagnosticsV1` 在最终按原遮罩合成后检查可见性与选区外差异。
+- 该路径解决局部金色结果被诊断拦截且保留模型生成效果，遮罩外像素保持不变。具体缎面反射、文字边缘和复杂图案仍需查看实际成片。

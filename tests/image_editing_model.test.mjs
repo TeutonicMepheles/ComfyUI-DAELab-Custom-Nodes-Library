@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, mergeResultImages, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, mergeResultImages, semanticMaterialProfile, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
 import { saveExhibitionResult, selectExhibitionPromptOutput } from '../web/exhibition_generation_model.mjs';
 
 const base = { filename:'base.png', subfolder:'fixture', type:'input' };
@@ -68,6 +68,46 @@ test('local edit dependencies contain a single send and keep the final output is
     assert.equal(semantic['1058'],undefined);
     const material = graph({...draft,edit:'material',material:'烤漆'});
     assert.deepEqual(material['6'].inputs.prompt,['5',0]);
+});
+
+test('badge masked gold semantics preserve the model candidate without procedural fallback', () => {
+    const materialCatalog = {
+        satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
+    };
+    assert.deepEqual(
+        semanticMaterialProfile('遮罩选区部分替换为金色珐琅材质，整体呈现出淡金色的金属质感。', materialCatalog),
+        { id: 'satin_gold', label: '亚金', intrinsicColorHex: '#c8a86b' },
+    );
+    assert.equal(semanticMaterialProfile('保持表面颜色，只增加细纹理', materialCatalog), null);
+    assert.equal(semanticMaterialProfile('去除金色区域', materialCatalog), null);
+
+    const compile = draft => compileEdit({
+        base, mask, guide, ...dimensions, draft, profile, seed: 11,
+        kind: 'badge', materialCatalog,
+    });
+    const semantic = compile({
+        ...defaultDraft(),
+        text: '遮罩选区部分替换为金色珐琅材质，整体呈现出淡金色的金属质感。',
+    });
+    assert.equal(semantic['6'].inputs['model.background'], 'opaque');
+    assert.ok(semantic['6'].inputs.prompt.includes('金色珐琅材质'));
+    assert.equal(semantic['10'].class_type, 'BadgeMaterialConstraintV1');
+    assert.deepEqual(semantic['10'].inputs.candidate_image, ['7', 0]);
+    assert.deepEqual(semantic['10'].inputs.height_map, ['11', 0]);
+    assert.equal(semantic['10'].inputs.color_policy, 'material_intrinsic');
+    assert.equal(semantic['10'].inputs.intrinsic_color_hex, '#c8a86b');
+    assert.equal(semantic['10'].inputs.material_id, 'satin_gold');
+    assert.equal(semantic['10'].inputs.deterministic_fallback, false);
+    assert.equal(semantic['10'].inputs.preserve_optics, true);
+    assert.deepEqual(semantic['8'].inputs.edit_candidate, ['10', 0]);
+    assert.deepEqual(semantic['9'].inputs.raw, ['10', 0]);
+    assert.deepEqual(semantic[OUTPUT_ID].inputs.images, ['9', 0]);
+
+    const material = compile({ ...defaultDraft(), edit: 'material', material: 'satin_gold' });
+    assert.deepEqual(material['8'].inputs.edit_candidate, ['10', 0]);
+    assert.equal(material['10'].inputs.material_id, 'satin_gold');
+    assert.equal(material['10'].inputs.deterministic_fallback, false);
+    assert.equal(material['10'].inputs.preserve_optics, true);
 });
 
 test('exhibition local editing saves four independent results with the selected quality', () => {

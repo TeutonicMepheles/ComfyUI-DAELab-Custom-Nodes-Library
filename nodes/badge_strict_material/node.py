@@ -773,7 +773,7 @@ class BadgeMaterialConstraintV1:
             p95_error = float(torch.quantile(error, .95)) if error.numel() else 0.
             light_error = (candidate_lab[..., 0] - base_lab[..., 0]).abs()[mask]
             median_light = float(light_error.median()) if light_error.numel() else 0.
-            report = {"output_source": "gpt_candidate_color_corrected", "color_policy": "preserve",
+            report = {"output_source": "gpt_candidate_color_corrected", "color_policy": color_policy,
                 "processing": "preserve_optics", "material_id": material_id,
                 "outside_max_abs_diff": 0., "mean_chroma_error": mean_error,
                 "output_changed_pixel_ratio": float((selected >= 2/255).float().mean()) if selected.numel() else 0.,

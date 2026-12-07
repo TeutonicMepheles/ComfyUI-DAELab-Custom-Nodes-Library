@@ -46,7 +46,9 @@ class BadgeStrictMaterialTests(unittest.TestCase):
         candidate_error = torch.linalg.vector_norm((MODULE._rgb_to_oklab(candidate) - lab)[..., 1:], dim=-1)
         output_error = torch.linalg.vector_norm((out_lab - lab)[..., 1:], dim=-1)
         self.assertLess(float(output_error[selected].mean()), float(candidate_error[selected].mean()))
-        self.assertEqual(json.loads(result[-1])['processing'], 'preserve_optics')
+        report = json.loads(result[-1])
+        self.assertEqual(report['processing'], 'preserve_optics')
+        self.assertEqual(report['color_policy'], 'preserve')
 
     def test_optical_edit_does_not_invent_texture_for_unchanged_candidate(self):
         base, mask, height = self.make_square()

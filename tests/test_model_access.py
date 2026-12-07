@@ -251,6 +251,36 @@ class ModelSubmissionTests(unittest.TestCase):
         self.assertIsNone(self.check(graph, marker=None))
         self.assertIsNotNone(self.check(graph, marker=None, mode="internal"))
 
+    def test_badge_edit_accepts_opaque_without_widening_exhibition_edit(self):
+        graph = {
+            "6": node(
+                IMAGE_NODE,
+                model=MODEL,
+                n=1,
+                seed=3,
+                prompt="masked material edit",
+                **{
+                    "model.size": "auto",
+                    "model.custom_width": 1024,
+                    "model.custom_height": 1024,
+                    "model.background": "opaque",
+                    "model.quality": "medium",
+                    "model.images.image_1": ["1", 0],
+                    "model.mask": ["2", 0],
+                },
+            ),
+            "1": node("LoadImage"),
+            "2": node("LoadImageMask"),
+            "out": node("SaveImage", images=["6", 0]),
+        }
+        marker = {"daelabImageEditingV1": {"version": 1, "kind": "badge"}}
+        self.assertIsNone(validate_submission(
+            service(), graph, ("out",), Submission(before=marker)
+        ))
+        marker["daelabImageEditingV1"]["kind"] = "exhibition"
+        rejected = validate_submission(service(), graph, ("out",), Submission(before=marker))
+        self.assertIn("background", rejected["error"]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

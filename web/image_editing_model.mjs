@@ -76,6 +76,34 @@ export function defaultDraft() {
     };
 }
 
+const BADGE_INTRINSIC_MATERIALS = Object.freeze({
+    satin_gold: { label: '亚金', color: '#c8a86b', semantic: /(?:亚金|金色|金质|镀金|satin\s*gold|\bgold\b)/i },
+    satin_silver: { label: '亚银', color: '#c7cbd0', semantic: /(?:亚银|银色|银质|satin\s*silver|\bsilver\b)/i },
+});
+const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
+
+function profileForMaterial(id, materialCatalog = null) {
+    const rule = BADGE_INTRINSIC_MATERIALS[id];
+    if (!rule) return null;
+    const catalogColor = materialCatalog?.[id]?.intrinsic_color_hex;
+    return {
+        id,
+        label: materialCatalog?.[id]?.label || rule.label,
+        intrinsicColorHex: /^#[0-9a-f]{6}$/i.test(String(catalogColor ?? ''))
+            ? catalogColor
+            : rule.color,
+    };
+}
+
+export function semanticMaterialProfile(text, materialCatalog = null) {
+    const description = String(text ?? '');
+    if (!MATERIAL_EDIT_ACTION.test(description)) return null;
+    for (const [id, rule] of Object.entries(BADGE_INTRINSIC_MATERIALS)) {
+        if (rule.semantic.test(description)) return profileForMaterial(id, materialCatalog);
+    }
+    return null;
+}
+
 export function setPosition(draft, position) {
     draft.position = position;
     if (!EDIT_MODES[position].includes(draft.edit)) draft.edit = 'semantic';
@@ -97,7 +125,7 @@ function finishPrompt(output, image, prefix) {
     return output;
 }
 
-export function compileEdit({ base, draft, width, height, mask, guide, profile, seed, quality, additionalText = '', count = 1 }) {
+export function compileEdit({ base, draft, materialCatalog = null, kind = '', width, height, mask, guide, profile, seed, quality, additionalText = '', count = 1 }) {
     const { position, edit } = draft;
     if (!EDIT_MODES[position]?.includes(edit)) throw new Error('此位置选择方式不支持该修改方式。');
     if (!profile) throw new Error('此阶段没有可用的图像编辑模型。');
@@ -116,6 +144,14 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
     const hasMask = position === 'mask';
     const references = { [reference(1)]: image };
     const maskRef = hasMask ? addNode(output, '2', 'LoadImageMask', { image: imageWidgetValue(mask), channel: 'red' }) : null;
+    const badgeMasked = kind === 'badge' && hasMask;
+    const badgeMaterial = badgeMasked
+        ? (edit === 'material'
+            ? profileForMaterial(draft.material === '亚金' ? 'satin_gold' : draft.material, materialCatalog)
+            : edit === 'semantic'
+                ? semanticMaterialProfile(description, materialCatalog)
+                : null)
+        : null;
     let prompt;
 
     if (edit === 'replace') {
@@ -141,6 +177,7 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
         ...references,
     };
     if (hasMask && edit !== 'replace') inputs[fields.mask] = maskRef;
+    if (badgeMasked && fields.background) inputs[fields.background] = 'opaque';
     if (quality !== undefined) inputs[fields.quality] = quality;
     const outputs = editOutputIds(count);
     for (const [index, outputId] of outputs.entries()) {
@@ -150,7 +187,48 @@ export function compileEdit({ base, draft, width, height, mask, guide, profile, 
         if (hasMask) {
             // Each candidate is aligned to the base dimensions before compositing.
             const candidate = addNode(output, '7' + suffix, 'ImageScale', { image: result, upscale_method: 'bilinear', width, height, crop: 'disabled' });
-            result = addNode(output, '8' + suffix, 'BadgeDeterministicComposite', { previous_master: image, edit_candidate: candidate, edit_mask: maskRef });
+            let constrained = candidate;
+            if (badgeMaterial) {
+                const neutralHeight = addNode(output, '11' + suffix, 'SolidMask', { value: 0, width, height });
+                constrained = addNode(output, '10' + suffix, 'BadgeMaterialConstraintV1', {
+                    base_image: image,
+                    candidate_image: candidate,
+                    flat_image: image,
+                    height_map: neutralHeight,
+                    region_mask: maskRef,
+                    color_policy: 'material_intrinsic',
+                    intrinsic_color_hex: badgeMaterial.intrinsicColorHex,
+                    mean_chroma_limit: 0.02,
+                    p95_chroma_limit: 0.05,
+                    median_low_frequency_lightness_limit: 0.03,
+                    high_frequency_strength: 0,
+                    material_id: badgeMaterial.id,
+                    material_strength: 1,
+                    mid_frequency_strength: 0,
+                    minimum_visible_mean: 0.006,
+                    minimum_visible_p95: 0.025,
+                    pattern_seed: generation[fields.seed],
+                    // Never publish a procedural texture when a valid model result exists.
+                    deterministic_fallback: false,
+                    preserve_optics: true,
+                    preserve_base_lightness: false,
+                });
+            }
+            const composite = addNode(output, '8' + suffix, 'BadgeDeterministicComposite', {
+                previous_master: image, edit_candidate: constrained, edit_mask: maskRef,
+            });
+            result = badgeMaterial
+                ? addNode(output, '9' + suffix, 'DAELAB.Badge87MaterialDiagnosticsV1', {
+                    // Validate the constrained result that will actually be saved.
+                    base: image, raw: constrained, corrected: composite, composite, mask: maskRef,
+                    policy_json: JSON.stringify({
+                        enforce_visibility: true, maximum_raw_black_fraction: 0.15,
+                        maximum_raw_transparent_fraction: 0.05,
+                        minimum_visible_mean: 0.006, minimum_visible_p95: 0.025,
+                    }),
+                    save_stages: false,
+                })
+                : composite;
         }
         addNode(output, outputId, 'SaveImage', { images: result, filename_prefix: 'DAELab/LocalEdit' });
     }

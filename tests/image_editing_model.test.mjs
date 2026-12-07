@@ -85,31 +85,35 @@ test('badge local material IDs use the native material prompt labels', () => {
             draft: { ...defaultDraft(), edit: 'material', material: materialId },
             profile, seed: 3, kind: 'badge', materialCatalog,
         });
-        if (material.intrinsic_color_hex) {
+        if (materialId === 'baked_enamel' || materialId === 'transparent_lacquer') {
+            assert.equal(output['5'].inputs.material_id, material.label);
+            assert.equal(output['10'].inputs.color_policy, 'preserve');
+            assert.equal(output['10'].inputs.deterministic_fallback, false);
+            assert.equal(output['10'].inputs.preserve_optics, true);
+            assert.equal(output['10'].inputs.high_frequency_strength, 0);
+            assert.equal(output['10'].inputs.mid_frequency_strength, 0);
+        } else if (material.intrinsic_color_hex) {
             assert.equal(output['5'], undefined);
             assert.match(output['6'].inputs.prompt, new RegExp(material.intrinsic_color_hex, 'i'));
-            if (materialId === 'satin_silver') {
-                assert.equal(output['10'].inputs.deterministic_fallback, true);
-                assert.equal(output['10'].inputs.preserve_optics, false);
-                assert.equal(output['10'].inputs.high_frequency_strength, 1);
-                assert.equal(output['10'].inputs.mid_frequency_strength, 1);
-            } else {
-                assert.equal(output['10'].inputs.deterministic_fallback, false);
-                assert.equal(output['10'].inputs.preserve_optics, true);
-            }
+            assert.equal(output['10'].inputs.color_policy, 'material_intrinsic');
+            assert.equal(output['10'].inputs.deterministic_fallback, true);
+            assert.equal(output['10'].inputs.preserve_optics, false);
+            assert.equal(output['10'].inputs.high_frequency_strength, 1);
+            assert.equal(output['10'].inputs.mid_frequency_strength, 1);
         } else {
             assert.equal(output['5'].inputs.material_id, material.label);
+            assert.equal(output['10'], undefined);
         }
     }
 });
 
-test('badge masked gold semantics preserve the model candidate without procedural fallback', () => {
+test('badge masked gold semantics use intrinsic color with a guarded fallback', () => {
     const materialCatalog = {
         satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
     };
     assert.deepEqual(
         semanticMaterialProfile('遮罩选区部分替换为金色珐琅材质，整体呈现出淡金色的金属质感。', materialCatalog),
-        { id: 'satin_gold', label: '亚金', intrinsicColorHex: '#c8a86b' },
+        { id: 'satin_gold', label: '亚金', colorPolicy: 'material_intrinsic', intrinsicColorHex: '#c8a86b' },
     );
     assert.equal(semanticMaterialProfile('保持表面颜色，只增加细纹理', materialCatalog), null);
     assert.equal(semanticMaterialProfile('去除金色区域', materialCatalog), null);
@@ -130,8 +134,8 @@ test('badge masked gold semantics preserve the model candidate without procedura
     assert.equal(semantic['10'].inputs.color_policy, 'material_intrinsic');
     assert.equal(semantic['10'].inputs.intrinsic_color_hex, '#c8a86b');
     assert.equal(semantic['10'].inputs.material_id, 'satin_gold');
-    assert.equal(semantic['10'].inputs.deterministic_fallback, false);
-    assert.equal(semantic['10'].inputs.preserve_optics, true);
+    assert.equal(semantic['10'].inputs.deterministic_fallback, true);
+    assert.equal(semantic['10'].inputs.preserve_optics, false);
     assert.deepEqual(semantic['8'].inputs.edit_candidate, ['10', 0]);
     assert.deepEqual(semantic['9'].inputs.raw, ['10', 0]);
     assert.deepEqual(semantic[OUTPUT_ID].inputs.images, ['9', 0]);
@@ -139,8 +143,8 @@ test('badge masked gold semantics preserve the model candidate without procedura
     const material = compile({ ...defaultDraft(), edit: 'material', material: 'satin_gold' });
     assert.deepEqual(material['8'].inputs.edit_candidate, ['10', 0]);
     assert.equal(material['10'].inputs.material_id, 'satin_gold');
-    assert.equal(material['10'].inputs.deterministic_fallback, false);
-    assert.equal(material['10'].inputs.preserve_optics, true);
+    assert.equal(material['10'].inputs.deterministic_fallback, true);
+    assert.equal(material['10'].inputs.preserve_optics, false);
     assert.equal(material['5'], undefined);
     assert.match(material['6'].inputs.prompt, /#C8A86B/i);
 });

@@ -80,22 +80,40 @@ const BADGE_INTRINSIC_MATERIALS = Object.freeze({
     satin_gold: { label: '亚金', color: '#c8a86b', semantic: /(?:亚金|金色|金质|镀金|satin\s*gold|\bgold\b)/i },
     satin_silver: { label: '亚银', color: '#c7cbd0', semantic: /(?:亚银|银色|银质|satin\s*silver|\bsilver\b)/i },
 });
+const BADGE_MATERIAL_COLOR_POLICIES = Object.freeze({
+    baked_enamel: 'preserve',
+    transparent_lacquer: 'preserve',
+    satin_gold: 'material_intrinsic',
+    satin_silver: 'material_intrinsic',
+});
 const BADGE_INTRINSIC_PROMPTS = Object.freeze({
     satin_gold: '仅修改编辑遮罩选中的区域。将目标表面原有底色替换为浅暖金色（参考 #C8A86B），呈现亚金缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留图案边界、原有光照方向和细节。暗部仍应清楚呈现暖金色，避免大面积黑块、透明孔洞和镜面反光。',
     satin_silver: '仅修改编辑遮罩选中的区域。将选中区域表面统一改为明亮中性银灰色（#C7CBD0）的亚银缎面金属，目标区域应清楚可见；保留原有浮雕、图案边界、光照方向和柔和金属反射，其他内容不变。',
 });
 const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
 
+function resolveBadgeMaterialId(value, materialCatalog = null) {
+    const text = String(value ?? '');
+    if (BADGE_MATERIAL_COLOR_POLICIES[text]) return text;
+    return Object.entries(materialCatalog || {})
+        .find(([, material]) => String(material?.label || '') === text)?.[0] || text;
+}
+
 function profileForMaterial(id, materialCatalog = null) {
-    const rule = BADGE_INTRINSIC_MATERIALS[id];
-    if (!rule) return null;
-    const catalogColor = materialCatalog?.[id]?.intrinsic_color_hex;
+    const resolvedId = resolveBadgeMaterialId(id, materialCatalog);
+    const colorPolicy = BADGE_MATERIAL_COLOR_POLICIES[resolvedId];
+    if (!colorPolicy) return null;
+    const rule = BADGE_INTRINSIC_MATERIALS[resolvedId];
+    const catalogColor = materialCatalog?.[resolvedId]?.intrinsic_color_hex;
     return {
-        id,
-        label: materialCatalog?.[id]?.label || rule.label,
-        intrinsicColorHex: /^#[0-9a-f]{6}$/i.test(String(catalogColor ?? ''))
-            ? catalogColor
-            : rule.color,
+        id: resolvedId,
+        label: materialCatalog?.[resolvedId]?.label || rule?.label || resolvedId,
+        colorPolicy,
+        intrinsicColorHex: rule
+            ? /^#[0-9a-f]{6}$/i.test(String(catalogColor ?? ''))
+                ? catalogColor
+                : rule.color
+            : null,
     };
 }
 
@@ -151,7 +169,7 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     const badgeMasked = kind === 'badge' && hasMask;
     const badgeMaterial = badgeMasked
         ? (edit === 'material'
-            ? profileForMaterial(draft.material === '亚金' ? 'satin_gold' : draft.material, materialCatalog)
+            ? profileForMaterial(draft.material, materialCatalog)
             : edit === 'semantic'
                 ? semanticMaterialProfile(description, materialCatalog)
                 : null)
@@ -198,28 +216,28 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
             let constrained = candidate;
             if (badgeMaterial) {
                 const neutralHeight = addNode(output, '11' + suffix, 'SolidMask', { value: 0, width, height });
-                const silverFallback = badgeMaterial.id === 'satin_silver';
+                const preserveBaseColor = badgeMaterial.colorPolicy === 'preserve';
                 constrained = addNode(output, '10' + suffix, 'BadgeMaterialConstraintV1', {
                     base_image: image,
                     candidate_image: candidate,
                     flat_image: image,
                     height_map: neutralHeight,
                     region_mask: maskRef,
-                    color_policy: 'material_intrinsic',
-                    intrinsic_color_hex: badgeMaterial.intrinsicColorHex,
+                    color_policy: badgeMaterial.colorPolicy,
+                    intrinsic_color_hex: badgeMaterial.intrinsicColorHex || '#808080',
                     mean_chroma_limit: 0.02,
                     p95_chroma_limit: 0.05,
                     median_low_frequency_lightness_limit: 0.03,
-                    high_frequency_strength: silverFallback ? 1 : 0,
+                    high_frequency_strength: preserveBaseColor ? 0 : 1,
                     material_id: badgeMaterial.id,
                     material_strength: 1,
-                    mid_frequency_strength: silverFallback ? 1 : 0,
+                    mid_frequency_strength: preserveBaseColor ? 0 : 1,
                     minimum_visible_mean: 0.006,
                     minimum_visible_p95: 0.025,
                     pattern_seed: generation[fields.seed],
                     // Never publish a procedural texture when a valid model result exists.
-                    deterministic_fallback: silverFallback,
-                    preserve_optics: !silverFallback,
+                    deterministic_fallback: !preserveBaseColor,
+                    preserve_optics: preserveBaseColor,
                     preserve_base_lightness: false,
                 });
             }

@@ -35,7 +35,7 @@ import { previewHeightSetting } from './preview_resize.mjs';
 import { createHeightBoard } from './badge_height_board.mjs?v=20261119-height-list';
 import { run as runPrototype, getPrototypeSession } from './badge_app_prototype.js?v=20261119-build-menu';
 import { stageSnapshot, isPromptOnlyBuild, initializePromptOnlyBuild } from './badge_generation_model.mjs?v=20261204-model-parameter-parity';
-import { createGenerationPanel } from './badge_generation_panel.mjs?v=20261204-model-parameter-parity';
+import { createGenerationPanel } from './badge_generation_panel.mjs?v=20261208-badge-model-options';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
 

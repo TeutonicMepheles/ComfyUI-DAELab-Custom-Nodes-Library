@@ -5,6 +5,7 @@ import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=202
 import { requestForStage } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { accessModelReason, changedConfiguration, findAccessModel, integerInRange } from './model_access.mjs?v=20261119-model-matching';
+import { badgeAppModeAccess, badgeAppModeSelectionRemoved } from './badge_model_options.mjs?v=20261208-badge-model-options';
 import {
     DEFAULT_COUNT, INITIAL_COUNT_MAX, LEGACY_COUNT_MAX, changeGenerationGraph,
     generationFold, generationLoadIdentity, normalizeCountDraft, validGenerationCount,
@@ -166,7 +167,18 @@ export function createGenerationPanel(graph, stage, { onGenerate, onChange, live
     }
     return {
         ...panel,
-        setAccess(value) { access = value; panel.update(read()); },
+        setAccess(value) {
+            access = badgeAppModeAccess(value);
+            const stored = readGenerationConfig(graph, stage);
+            if (live() && badgeAppModeSelectionRemoved(value, stored.model) && access?.defaultModel) {
+                changeGenerationGraph(graph, () => {
+                    const meta = graph.extra.daelabBadgePrototypeV1;
+                    (meta.generation ??= {})[stage] = { ...stored, model: access.defaultModel };
+                }, captureHistory);
+                onChange?.();
+            }
+            panel.update(read());
+        },
         update({ busy = false, error = '', message = '', failure = '', disabled = false, settingsHidden = false } = {}) {
             const config = read();
             const display = {

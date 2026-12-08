@@ -36,15 +36,15 @@
   "glitter": {
     "label": "闪粉",
     "thumbnail": "glitter.png",
-    "semantic": "A transparent or translucent resin layer with a dense, even suspension of extremely fine glitter particles at badge-appropriate scale, producing restrained multi-point reflections without covering the underlying artwork.",
-    "application": "Make every sparkle respond to the existing scene light. Do not cover text edges or alter any graphic contour.",
-    "avoid": "large sequins, confetti, coarse aggregate, star-shaped decoration, noise texture, or sparkle outside the selected region"
+    "semantic": "A thin, colorless transparent resin layer with a uniform suspension of extremely fine glitter particles at badge-appropriate scale, producing restrained multi-point reflections while leaving the artwork BaseColor fully visible.",
+    "application": "Apply an even particle density and brightness across the selected region. Preserve the artwork BaseColor, hue, saturation, color partitions, and overall luminance. Make every sparkle respond to the existing scene light.",
+    "avoid": "dark or black surface, uneven clumps, large sequins, confetti, coarse aggregate, high-contrast noise, star-shaped decoration, or sparkle outside the selected region"
   },
   "rhinestone": {
     "label": "水钻",
     "thumbnail": "rhinestone.png",
-    "semantic": "A regular, securely embedded arrangement of small multi-faceted crystals with clear refraction, controlled point highlights, and tiny mounting seats. The crystals refract only the local visual information already present in the reference.",
-    "application": "Keep crystal size, count, and spacing appropriate to the selected boundary and badge scale, forming a continuous inlaid region that follows the encoded relief surface.",
-    "avoid": "loose gemstones, oversized jewelry, pearls, metal rivets, random gaps, or crystals outside the selected contour"
+    "semantic": "A uniform, shallow inlay of tiny colorless transparent crystals with restrained facets, subtle refraction, and controlled point highlights. The crystalline response remains optically clear and does not replace the artwork BaseColor.",
+    "application": "Keep crystal size, density, and spacing uniform across the selected region. Preserve the artwork BaseColor and overall luminance; keep relief and facet contrast subtle and physically shallow.",
+    "avoid": "dark facets, black holes, strongly raised jewelry, oversized crystals, loose gemstones, pearls, metal rivets, random gaps, high-contrast 3D gemstone effects, or crystals outside the selected contour"
   }
 }

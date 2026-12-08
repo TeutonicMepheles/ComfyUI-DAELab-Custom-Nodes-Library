@@ -135,6 +135,9 @@ async function openAppMode(page, data) {
     await skip.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
     if (await skip.isVisible()) await skip.click();
     await visible(build);
+    await page.locator('[role="region"][aria-label^="通知"]').evaluateAll(nodes => {
+        for (const node of nodes) node.remove();
+    });
     const templates = page.getByRole('dialog').filter({ hasText: /从模板开始|Start from a template/i });
     if (await templates.isVisible()) {
         await page.keyboard.press('Escape');
@@ -1448,6 +1451,20 @@ async function checkColorGroupList(page, data, name) {
                     });
             });
         }), 'Shared color rows and controls must fit within the panel.');
+        assert.ok(await rows.evaluateAll(options => options.every(option => {
+            const threshold = option.querySelector('.cnl-value-slider');
+            const invert = option.querySelector('.dae-mask-group-invert');
+            if (!threshold || !invert) return false;
+            const row = option.getBoundingClientRect();
+            const track = threshold.getBoundingClientRect();
+            const toggle = invert.getBoundingClientRect();
+            const style = getComputedStyle(option);
+            const sameRow = Math.abs(track.top - toggle.top) < Math.max(track.height, toggle.height);
+            const expectedRight = sameRow
+                ? toggle.left - Number.parseFloat(style.columnGap || '0')
+                : row.right - Number.parseFloat(style.paddingRight) - Number.parseFloat(style.borderRightWidth);
+            return Math.abs(track.right - expectedRight) <= 2;
+        })), 'Threshold sliders must use the remaining width of each color row.');
     }
 
     const third = list.getByRole('option', { name: '颜色 3', exact: true });

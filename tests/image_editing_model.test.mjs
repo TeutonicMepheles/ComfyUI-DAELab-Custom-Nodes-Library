@@ -70,13 +70,60 @@ test('local edit dependencies contain a single send and keep the final output is
     assert.deepEqual(material['6'].inputs.prompt,['5',0]);
 });
 
-test('badge masked gold semantics preserve the model candidate without procedural fallback', () => {
+test('badge local material IDs use explicit policies for all six catalog entries', () => {
+    const materialCatalog = {
+        baked_enamel: { label: '烤漆' },
+        transparent_lacquer: { label: '透明漆' },
+        satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
+        satin_silver: { label: '亚银', intrinsic_color_hex: '#c7cbd0' },
+        glitter: { label: '闪粉' },
+        rhinestone: { label: '水钻' },
+    };
+    assert.deepEqual(
+        Object.keys(materialCatalog).sort(),
+        ['baked_enamel', 'glitter', 'rhinestone', 'satin_gold', 'satin_silver', 'transparent_lacquer'],
+    );
+    for (const [materialId, material] of Object.entries(materialCatalog)) {
+        const output = compileEdit({
+            base, mask, guide, ...dimensions,
+            draft: { ...defaultDraft(), edit: 'material', material: materialId },
+            profile, seed: 3, kind: 'badge', materialCatalog,
+        });
+        if (['baked_enamel', 'transparent_lacquer', 'glitter', 'rhinestone'].includes(materialId)) {
+            assert.equal(output['10'].inputs.color_policy, 'preserve');
+            assert.equal(output['10'].inputs.deterministic_fallback, false);
+            assert.equal(output['10'].inputs.preserve_optics, true);
+            assert.equal(output['10'].inputs.preserve_base_lightness, true);
+            assert.equal(output['10'].inputs.high_frequency_strength, 0);
+            assert.equal(output['10'].inputs.mid_frequency_strength, 0);
+            if (materialId === 'glitter' || materialId === 'rhinestone') {
+                assert.equal(output['5'], undefined);
+                assert.match(output['6'].inputs.prompt, /均匀/);
+                assert.match(output['6'].inputs.prompt, /BaseColor/);
+            } else {
+                assert.equal(output['5'].inputs.material_id, material.label);
+                assert.match(output['5'].inputs.base_prompt, /保持原图 BaseColor/);
+            }
+        } else if (material.intrinsic_color_hex) {
+            assert.equal(output['5'], undefined);
+            assert.match(output['6'].inputs.prompt, new RegExp(material.intrinsic_color_hex, 'i'));
+            assert.equal(output['10'].inputs.color_policy, 'material_intrinsic');
+            assert.equal(output['10'].inputs.deterministic_fallback, true);
+            assert.equal(output['10'].inputs.preserve_optics, false);
+            assert.equal(output['10'].inputs.preserve_base_lightness, false);
+            assert.equal(output['10'].inputs.high_frequency_strength, 1);
+            assert.equal(output['10'].inputs.mid_frequency_strength, 1);
+        }
+    }
+});
+
+test('badge masked gold semantics use intrinsic color with a guarded fallback', () => {
     const materialCatalog = {
         satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
     };
     assert.deepEqual(
         semanticMaterialProfile('遮罩选区部分替换为金色珐琅材质，整体呈现出淡金色的金属质感。', materialCatalog),
-        { id: 'satin_gold', label: '亚金', intrinsicColorHex: '#c8a86b' },
+        { id: 'satin_gold', label: '亚金', colorPolicy: 'material_intrinsic', intrinsicColorHex: '#c8a86b' },
     );
     assert.equal(semanticMaterialProfile('保持表面颜色，只增加细纹理', materialCatalog), null);
     assert.equal(semanticMaterialProfile('去除金色区域', materialCatalog), null);
@@ -97,8 +144,8 @@ test('badge masked gold semantics preserve the model candidate without procedura
     assert.equal(semantic['10'].inputs.color_policy, 'material_intrinsic');
     assert.equal(semantic['10'].inputs.intrinsic_color_hex, '#c8a86b');
     assert.equal(semantic['10'].inputs.material_id, 'satin_gold');
-    assert.equal(semantic['10'].inputs.deterministic_fallback, false);
-    assert.equal(semantic['10'].inputs.preserve_optics, true);
+    assert.equal(semantic['10'].inputs.deterministic_fallback, true);
+    assert.equal(semantic['10'].inputs.preserve_optics, false);
     assert.deepEqual(semantic['8'].inputs.edit_candidate, ['10', 0]);
     assert.deepEqual(semantic['9'].inputs.raw, ['10', 0]);
     assert.deepEqual(semantic[OUTPUT_ID].inputs.images, ['9', 0]);
@@ -106,8 +153,10 @@ test('badge masked gold semantics preserve the model candidate without procedura
     const material = compile({ ...defaultDraft(), edit: 'material', material: 'satin_gold' });
     assert.deepEqual(material['8'].inputs.edit_candidate, ['10', 0]);
     assert.equal(material['10'].inputs.material_id, 'satin_gold');
-    assert.equal(material['10'].inputs.deterministic_fallback, false);
-    assert.equal(material['10'].inputs.preserve_optics, true);
+    assert.equal(material['10'].inputs.deterministic_fallback, true);
+    assert.equal(material['10'].inputs.preserve_optics, false);
+    assert.equal(material['5'], undefined);
+    assert.match(material['6'].inputs.prompt, /#C8A86B/i);
 });
 
 test('exhibition local editing saves four independent results with the selected quality', () => {

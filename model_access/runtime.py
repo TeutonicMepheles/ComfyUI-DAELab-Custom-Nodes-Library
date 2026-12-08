@@ -21,8 +21,8 @@ _submission = ContextVar("cnl_model_access_request", default=None)
 PATHS = ("/prompt", "/api/prompt")
 MODEL_UI_REVISIONS = {
     "badge_app_prototype.js": "20261119-build-menu",
-    "badge_build_prototype.js": "20261204-model-parameter-parity",
-    "badge_build_prototype_cache_fix.js": "20261119-build-menu",
+    "badge_build_prototype.js": "20261208-badge-model-options",
+    "badge_build_prototype_cache_fix.js": "20261208-badge-model-options",
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
     "exhibition_generation_adapter.js": "20261119-local-edit",

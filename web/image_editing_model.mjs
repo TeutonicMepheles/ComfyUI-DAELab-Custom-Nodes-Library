@@ -85,10 +85,16 @@ const BADGE_MATERIAL_COLOR_POLICIES = Object.freeze({
     transparent_lacquer: 'preserve',
     satin_gold: 'material_intrinsic',
     satin_silver: 'material_intrinsic',
+    glitter: 'preserve',
+    rhinestone: 'preserve',
 });
 const BADGE_INTRINSIC_PROMPTS = Object.freeze({
     satin_gold: '仅修改编辑遮罩选中的区域。将目标表面原有底色替换为浅暖金色（参考 #C8A86B），呈现亚金缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留图案边界、原有光照方向和细节。暗部仍应清楚呈现暖金色，避免大面积黑块、透明孔洞和镜面反光。',
     satin_silver: '仅修改编辑遮罩选中的区域。将选中区域表面统一改为明亮中性银灰色（#C7CBD0）的亚银缎面金属，目标区域应清楚可见；保留原有浮雕、图案边界、光照方向和柔和金属反射，其他内容不变。',
+});
+const BADGE_BASECOLOR_PROMPTS = Object.freeze({
+    glitter: '仅修改编辑遮罩选中的区域。在整个选区均匀加入极细、无色透明的闪粉颗粒，颗粒密度和亮度保持一致，只产生细小柔和的多点反光。严格保留原图 BaseColor、色相、饱和度、颜色分区和整体亮度，不得出现暗黑色表面、局部聚集团块、大颗亮片或高对比噪声。',
+    rhinestone: '仅修改编辑遮罩选中的区域。在整个选区均匀加入细小、浅层、无色透明的水钻晶体反光，晶体尺寸和间距一致，刻面细节克制，只折射已有画面。严格保留原图 BaseColor和整体亮度，不得出现明显凸起的珠宝感、深黑刻面、黑色孔洞、强烈明暗对比或越出选区的晶体。',
 });
 const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
 
@@ -183,11 +189,18 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     } else if (edit === 'material') {
         if (!draft.material) throw new Error('请选择材质。');
         const intrinsicPrompt = BADGE_INTRINSIC_PROMPTS[badgeMaterial?.id];
+        const preservePrompt = BADGE_BASECOLOR_PROMPTS[badgeMaterial?.id];
+        const preserveBaseColor = badgeMaterial?.colorPolicy === 'preserve';
         prompt = intrinsicPrompt
             ? intrinsicPrompt + common + (details ? '\n' + details : '')
+            : preservePrompt
+                ? preservePrompt + common + (details ? '\n' + details : '')
             : addNode(output, '5', 'GPTImage2MaterialPrompt', {
                 material_id: materialCatalog?.[draft.material]?.label || draft.material,
-                base_prompt: '修改选区内的表面材质。' + common, additional_details: details,
+                base_prompt: (preserveBaseColor
+                    ? '仅修改选区内的表面材质；严格保持原图 BaseColor、色相、饱和度、颜色分区和整体明度，只改变颗粒、透明层、晶体或表面光学响应。'
+                    : '修改选区内的表面材质。') + common,
+                additional_details: details,
             });
     } else {
         if (!description) throw new Error('请输入修改描述。');
@@ -238,7 +251,7 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
                     // Never publish a procedural texture when a valid model result exists.
                     deterministic_fallback: !preserveBaseColor,
                     preserve_optics: preserveBaseColor,
-                    preserve_base_lightness: false,
+                    preserve_base_lightness: preserveBaseColor,
                 });
             }
             const composite = addNode(output, '8' + suffix, 'BadgeDeterministicComposite', {

@@ -70,7 +70,7 @@ test('local edit dependencies contain a single send and keep the final output is
     assert.deepEqual(material['6'].inputs.prompt,['5',0]);
 });
 
-test('badge local material IDs use the native material prompt labels', () => {
+test('badge local material IDs use explicit policies for all six catalog entries', () => {
     const materialCatalog = {
         baked_enamel: { label: '烤漆' },
         transparent_lacquer: { label: '透明漆' },
@@ -79,30 +79,40 @@ test('badge local material IDs use the native material prompt labels', () => {
         glitter: { label: '闪粉' },
         rhinestone: { label: '水钻' },
     };
+    assert.deepEqual(
+        Object.keys(materialCatalog).sort(),
+        ['baked_enamel', 'glitter', 'rhinestone', 'satin_gold', 'satin_silver', 'transparent_lacquer'],
+    );
     for (const [materialId, material] of Object.entries(materialCatalog)) {
         const output = compileEdit({
             base, mask, guide, ...dimensions,
             draft: { ...defaultDraft(), edit: 'material', material: materialId },
             profile, seed: 3, kind: 'badge', materialCatalog,
         });
-        if (materialId === 'baked_enamel' || materialId === 'transparent_lacquer') {
-            assert.equal(output['5'].inputs.material_id, material.label);
+        if (['baked_enamel', 'transparent_lacquer', 'glitter', 'rhinestone'].includes(materialId)) {
             assert.equal(output['10'].inputs.color_policy, 'preserve');
             assert.equal(output['10'].inputs.deterministic_fallback, false);
             assert.equal(output['10'].inputs.preserve_optics, true);
+            assert.equal(output['10'].inputs.preserve_base_lightness, true);
             assert.equal(output['10'].inputs.high_frequency_strength, 0);
             assert.equal(output['10'].inputs.mid_frequency_strength, 0);
+            if (materialId === 'glitter' || materialId === 'rhinestone') {
+                assert.equal(output['5'], undefined);
+                assert.match(output['6'].inputs.prompt, /均匀/);
+                assert.match(output['6'].inputs.prompt, /BaseColor/);
+            } else {
+                assert.equal(output['5'].inputs.material_id, material.label);
+                assert.match(output['5'].inputs.base_prompt, /保持原图 BaseColor/);
+            }
         } else if (material.intrinsic_color_hex) {
             assert.equal(output['5'], undefined);
             assert.match(output['6'].inputs.prompt, new RegExp(material.intrinsic_color_hex, 'i'));
             assert.equal(output['10'].inputs.color_policy, 'material_intrinsic');
             assert.equal(output['10'].inputs.deterministic_fallback, true);
             assert.equal(output['10'].inputs.preserve_optics, false);
+            assert.equal(output['10'].inputs.preserve_base_lightness, false);
             assert.equal(output['10'].inputs.high_frequency_strength, 1);
             assert.equal(output['10'].inputs.mid_frequency_strength, 1);
-        } else {
-            assert.equal(output['5'].inputs.material_id, material.label);
-            assert.equal(output['10'], undefined);
         }
     }
 });

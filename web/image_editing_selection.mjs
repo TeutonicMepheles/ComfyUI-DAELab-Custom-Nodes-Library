@@ -4,6 +4,44 @@ import { attachImageColorLoupe, COLOR_SAMPLE_CURSOR } from './image_color_loupe.
 
 const MARK = '#ff3555';
 const vertexRadius = 10;
+const edgeRadius = 6;
+const isMaskBrush = tool => tool === 'brush' || tool === 'eraser';
+
+function polygonEdge(points, at, width, height) {
+    let hit;
+    let distance = edgeRadius;
+    for (let index = 0; index < points.length; index++) {
+        const [x, y] = points[index];
+        const [u, v] = points[(index + 1) % points.length];
+        const dx = (u - x) * width, dy = (v - y) * height;
+        const projection = ((at[0] - x) * width * dx + (at[1] - y) * height * dy) / (dx * dx + dy * dy || 1);
+        const factor = Math.max(0, Math.min(1, projection));
+        const point = [x + (u - x) * factor, y + (v - y) * factor];
+        const next = Math.hypot((at[0] - point[0]) * width, (at[1] - point[1]) * height);
+        if (next <= distance) {
+            hit = {index, point};
+            distance = next;
+        }
+    }
+    return hit;
+}
+
+function containsPoint(points, [x, y]) {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [a, b] = points[i], [c, d] = points[j];
+        if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) inside = !inside;
+    }
+    return inside;
+}
+
+function translatePolygon(points, dx, dy) {
+    const xs = points.map(([x]) => x);
+    const ys = points.map(([,y]) => y);
+    dx = Math.max(-Math.min(...xs), Math.min(1 - Math.max(...xs), dx));
+    dy = Math.max(-Math.min(...ys), Math.min(1 - Math.max(...ys), dy));
+    return points.map(([x, y]) => [x + dx, y + dy]);
+}
 
 function makeCanvas(width, height) {
     const canvas = document.createElement('canvas');
@@ -41,7 +79,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
     }
 
     function showBrushOutline(event) {
-        if (!image || (tool !== 'brush' && tool !== 'annotation') || event.pointerType === 'touch') {
+        if (!image || (!isMaskBrush(tool) && tool !== 'annotation') || event.pointerType === 'touch') {
             hideBrushOutline();
             return;
         }
@@ -86,15 +124,19 @@ export function createSelectionEditor(canvas, { update, sample }) {
             sc.putImageData(colorMask, 0, 0);
         } else {
             sc.fillStyle = 'white';
-            for (const points of [draft.polygon, ...(draft.extraPolygons ?? [])]) {
+            for (const points of [editing?.polygon ?? draft.polygon, ...(draft.extraPolygons ?? [])]) {
                 if (!points || points.length < 3) continue;
                 trace(sc, points, width, height);
                 sc.closePath();
                 sc.fill();
             }
         }
-        for (const stroke of draft.strokes[draft.maskKind]) drawStroke(sc, stroke, width, height, 'white');
-        if (editing?.kind === 'stroke' && tool === 'brush') drawStroke(sc, editing.stroke, width, height, 'white');
+        const strokes = draft.strokes[draft.maskKind];
+        const pending = editing?.kind === 'stroke' && isMaskBrush(tool) ? [editing.stroke] : [];
+        for (const stroke of [...strokes, ...pending]) {
+            sc.globalCompositeOperation = stroke.erase === true ? 'destination-out' : 'source-over';
+            drawStroke(sc, stroke, width, height, 'white');
+        }
         const pixels = sc.getImageData(0,0,width,height);
         for (let i=3; i<pixels.data.length; i+=4) pixels.data[i] = pixels.data[i]>=128 ? 255 : 0;
         sc.putImageData(pixels,0,0);
@@ -161,7 +203,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
         if (draft.maskKind === 'polygon') {
             const rect = canvas.getBoundingClientRect();
             const radius = Math.max(3, 4 * width / Math.max(rect.width, 1));
-            for (const [x, y] of draft.polygon ?? []) {
+            for (const [x, y] of editing?.polygon ?? draft.polygon ?? []) {
                 ctx.fillStyle = '#fff';
                 ctx.beginPath(); ctx.arc(x*width,y*height,radius,0,2*Math.PI); ctx.fill();
             }
@@ -187,21 +229,8 @@ export function createSelectionEditor(canvas, { update, sample }) {
         return draft.polygon?.findIndex(([x,y]) => Math.hypot((x-at[0])*rect.width, (y-at[1])*rect.height) <= vertexRadius) ?? -1;
     }
 
-    function edge(at) {
-        const points = draft.polygon;
-        let closest = 0, distance = Infinity;
-        for (let i = 0; i < points.length; i++) {
-            const [x,y] = points[i], [u,v] = points[(i+1)%points.length];
-            const dx = u-x, dy = v-y;
-            const factor = Math.max(0, Math.min(1, ((at[0]-x)*dx+(at[1]-y)*dy)/(dx*dx+dy*dy || 1)));
-            const next = Math.hypot(at[0]-x-factor*dx, at[1]-y-factor*dy);
-            if (next < distance) { closest = i; distance = next; }
-        }
-        return closest;
-    }
-
     function begin(event) {
-        if (!image || !draft || ['preview','mask-preview','none'].includes(tool) || ![0,2].includes(event.button)) return;
+        if (editing || !image || !draft || ['preview','mask-preview','none'].includes(tool) || ![0,2].includes(event.button)) return;
         event.preventDefault();
         if (tool === 'sample') {
             sample(readPixel(event).value);
@@ -213,44 +242,64 @@ export function createSelectionEditor(canvas, { update, sample }) {
             if (draft.sam.mode === 'interactive') { draft.sam.points.push({at,negative}); commit(); return; }
             if (negative) return;
             editing = { kind:'box', box:{start:at,end:at,negative:false} };
-        } else if (tool === 'brush' || draft.position === 'annotation') {
+        } else if (isMaskBrush(tool) || draft.position === 'annotation') {
             if (event.button !== 0) return;
-            editing = { kind:'stroke', stroke:{points:[at],size:brushSize} };
+            const stroke = {points:[at],size:brushSize};
+            if (tool === 'eraser') stroke.erase = true;
+            editing = {kind:'stroke', stroke};
         } else if (tool === 'polygon') {
             const index = vertex(at);
             if (event.button === 2) {
                 if (index >= 0 && draft.polygon.length > 3) { draft.polygon.splice(index,1); commit(); }
                 return;
             }
-            if (!draft.polygon?.length) ensurePolygon(draft);
-            if (index < 0) {
-                const next = edge(at)+1;
-                draft.polygon.splice(next,0,at);
-                editing = {kind:'vertex',index:next};
-            } else editing = {kind:'vertex',index};
+            ensurePolygon(draft);
+            const points = draft.polygon;
+            const polygon = points.map(point => [...point]);
+            const rect = canvas.getBoundingClientRect();
+            const edge = index < 0 && polygonEdge(points, at, rect.width, rect.height);
+            if (index >= 0) {
+                editing = {kind:'vertex', index, polygon};
+            } else if (edge) {
+                polygon.splice(edge.index + 1, 0, edge.point);
+                editing = {kind:'vertex', index:edge.index + 1, polygon};
+            } else if (containsPoint(points, at)) {
+                editing = {kind:'polygon', start:at, points, polygon};
+            } else return;
         } else return;
+        editing.pointer = event.pointerId;
         canvas.setPointerCapture?.(event.pointerId);
         draw();
     }
 
     function move(event) {
         showBrushOutline(event);
-        if (!editing) return;
+        if (editing?.pointer !== event.pointerId) return;
         const at = coordinates(event);
         if (editing.kind === 'stroke') {
             const previous = editing.stroke.points.at(-1);
             if (Math.hypot(at[0]-previous[0],at[1]-previous[1]) < .002) return;
             editing.stroke.points.push(at);
-        } else if (editing.kind === 'vertex') draft.polygon[editing.index] = at;
-        else editing.box.end = at;
+        } else if (editing.kind === 'vertex') editing.polygon[editing.index] = at;
+        else if (editing.kind === 'polygon') {
+            editing.polygon = translatePolygon(editing.points, at[0] - editing.start[0], at[1] - editing.start[1]);
+        } else editing.box.end = at;
         draw();
     }
 
-    function end() {
-        if (!editing) return;
+    function end(event) {
+        if (editing?.pointer !== event.pointerId) return;
+        if (event.type !== 'pointerup') {
+            editing = null;
+            hideBrushOutline();
+            draw();
+            return;
+        }
         if (editing.kind === 'stroke') {
             const kind = draft.position === 'annotation' ? 'annotation' : draft.maskKind;
             draft.strokes[kind].push(editing.stroke);
+        } else if (editing.polygon) {
+            draft.polygon = editing.polygon;
         } else if (editing.kind === 'box') {
             const {start,end} = editing.box;
             if (Math.abs(start[0]-end[0]) >= .005 && Math.abs(start[1]-end[1]) >= .005) draft.sam.boxes.push(editing.box);
@@ -262,7 +311,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
     for (const [name,callback] of [
         ['pointerdown',begin],['pointermove',move],['pointerup',end],
         ['pointerenter',showBrushOutline],['pointerleave',hideBrushOutline],
-        ['pointercancel',() => { hideBrushOutline(); end(); }],['contextmenu',event=>event.preventDefault()],
+        ['pointercancel',end],['lostpointercapture',end],['contextmenu',event=>event.preventDefault()],
     ]) canvas.addEventListener(name,callback,{signal:events.signal});
 
     const resize = new ResizeObserver(() => {
@@ -287,6 +336,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
             }
         },
         setView(next, nextTool, size) {
+            if (draft !== next || tool !== nextTool) editing = null;
             if (tool !== nextTool || brushSize !== size) hideBrushOutline();
             if (nextTool !== 'sample') loupe.hide();
             draft = next;

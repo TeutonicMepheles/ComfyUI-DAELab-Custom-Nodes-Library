@@ -26,7 +26,7 @@ MODEL_UI_REVISIONS = {
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
     "exhibition_generation_adapter.js": "20261119-local-edit",
-    "image_editing_app.js": "20261208-badge-uniform-basecolor",
+    "image_editing_app.js": "20261210-silver-guide",
 }
 
 
@@ -160,8 +160,13 @@ def validate_submission(access, graph, outputs, submission):
     editing = [values[IMAGE_EDITING] for values in markers if IMAGE_EDITING in values]
     badge = any("daelabBadgeExecutionV1" in values for values in markers)
     edit_kinds = [edit_marker_kind(value) for value in editing]
-    independent = any(exhibition_marker_valid(marker) and marker["build"].get("independentLocalEdit")
-                      for marker in exhibition)
+    independent_builds = [marker for marker in exhibition
+                          if exhibition_marker_valid(marker) and marker["build"].get("independentLocalEdit")]
+    independent = bool(independent_builds)
+    builder = graph.get("790", {})
+    direct_build = (any(marker.get("layout") == "four-tabs-v2" for marker in independent_builds)
+                    and builder.get("class_type") == "SeedreamExhibitionPromptBuilder"
+                    and builder.get("inputs", {}).get("independent_reference_rules") is True)
     ancestors = {output: _ancestors(graph, output) for output in outputs}
     executing = set().union(*ancestors.values())
     errors = {}
@@ -183,7 +188,8 @@ def validate_submission(access, graph, outputs, submission):
                 if independent and (node_id in ("1035", "1058") or
                                     ("1040" in executing and node_id != "1040")):
                     raise AccessError("展厅首轮生成与局部修改须分别提交。")
-                authorize_image(access, graph, node_id, consumer, stage, submission.literals, independent)
+                authorize_image(access, graph, node_id, consumer, stage, submission.literals,
+                                independent, direct_build)
         except AccessError as exc:
             message = str(exc)
             errors[node_id] = {

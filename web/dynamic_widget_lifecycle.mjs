@@ -34,7 +34,7 @@ export function restoreAppModeDomWidget(item, widget) {
     if (!element || !item || item.hidden || item.inert) return false;
     const mount = [...item.querySelectorAll('[data-testid="node-widget"][data-widget-name]')]
         .find(row => row.dataset.widgetName === widget.name)
-        ?.querySelector(':scope > .col-span-2 > .col-span-2[model-value]');
+        ?.querySelector(':scope > .col-span-2 > .col-span-2[model-value], :scope .col-span-full[model-value][node-type]');
     if (!mount || mount.childElementCount) return false;
     mount.append(element);
     return true;

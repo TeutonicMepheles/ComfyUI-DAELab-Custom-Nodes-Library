@@ -1,4 +1,4 @@
-import { restoreAppModeDomWidget } from './dynamic_widget_lifecycle.mjs?v=20261119-app-mode-restore';
+import { restoreAppModeDomWidget } from './dynamic_widget_lifecycle.mjs?v=20261210-app-mode-restore';
 import { app } from "/scripts/app.js";
 // Comfy Desktop may retain extension modules across reloads. Keep this version
 // aligned with named-export changes in the model to avoid a partial cache hit.

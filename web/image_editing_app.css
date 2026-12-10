@@ -154,6 +154,9 @@
 .cnl-image-editing .cnl-edit-method-settings .cnl-edit-stroke-controls > button {
   flex:none; width:36px; height:36px; padding:0; border-radius:8px;
 }
+.cnl-image-editing .cnl-edit-method-settings .cnl-edit-stroke-controls > button[aria-pressed=true] {
+  background:var(--badge-selected);
+}
 .cnl-image-editing .cnl-edit-method-settings .cnl-edit-stroke-controls > button:not([aria-pressed=true]) {
   background:var(--badge-control); border-color:var(--badge-border);
 }

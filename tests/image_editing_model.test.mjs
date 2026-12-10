@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, ensurePolygon, mergeResultImages, semanticMaterialProfile, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, editModes, ensurePolygon, mergeResultImages, requiresEditGuide, semanticMaterialProfile, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
 import { saveExhibitionResult, selectExhibitionPromptOutput } from '../web/exhibition_generation_model.mjs';
 
 const base = { filename:'base.png', subfolder:'fixture', type:'input' };
@@ -57,7 +57,7 @@ test('local edit dependencies contain a single send and keep the final output is
     const semantic = graph(draft);
     assert.equal(semantic['6'].inputs.model,'matched-provider');
     assert.equal(semantic['6'].inputs['model.complexity'],'high');
-    assert.deepEqual(semantic['6'].inputs['model.mask'],['2',0]);
+    assert.deepEqual(semantic['6'].inputs['model.mask'],['14',0]);
     assert.equal(semantic['6'].inputs.n,1);
     assert.equal(semantic['6'].inputs['model.size'],'auto');
     assert.equal(semantic['6'].inputs['model.custom_width'],1024);
@@ -108,8 +108,9 @@ test('badge local material IDs use explicit policies for all six catalog entries
             assert.equal(output['5'], undefined);
             assert.match(output['6'].inputs.prompt, new RegExp(material.intrinsic_color_hex, 'i'));
             assert.equal(output['10'].inputs.color_policy, 'material_intrinsic');
-            assert.equal(output['10'].inputs.deterministic_fallback, true);
-            assert.equal(output['10'].inputs.preserve_optics, false);
+            assert.equal(output['10'].inputs.deterministic_fallback, false);
+            assert.equal(output['10'].inputs.intrinsic_optics_fallback, undefined);
+            assert.equal(output['10'].inputs.preserve_optics, true);
             assert.equal(output['10'].inputs.preserve_base_lightness, false);
             assert.equal(output['10'].inputs.high_frequency_strength, 1);
             assert.equal(output['10'].inputs.mid_frequency_strength, 1);
@@ -117,7 +118,7 @@ test('badge local material IDs use explicit policies for all six catalog entries
     }
 });
 
-test('badge masked gold semantics use intrinsic color with a guarded fallback', () => {
+test('badge masked gold and silver preserve model optics and use intrinsic chroma', () => {
     const materialCatalog = {
         satin_gold: { label: '亚金', intrinsic_color_hex: '#c8a86b' },
     };
@@ -125,6 +126,9 @@ test('badge masked gold semantics use intrinsic color with a guarded fallback', 
         semanticMaterialProfile('遮罩选区部分替换为金色珐琅材质，整体呈现出淡金色的金属质感。', materialCatalog),
         { id: 'satin_gold', label: '亚金', colorPolicy: 'material_intrinsic', intrinsicColorHex: '#c8a86b' },
     );
+    assert.equal(semanticMaterialProfile('把遮罩选区转为哑光银材质')?.id, 'satin_silver');
+    assert.equal(semanticMaterialProfile('把金色部分换成亚银')?.id, 'satin_silver');
+    assert.equal(semanticMaterialProfile('把亚银部分换成浅暖金色')?.id, 'satin_gold');
     assert.equal(semanticMaterialProfile('保持表面颜色，只增加细纹理', materialCatalog), null);
     assert.equal(semanticMaterialProfile('去除金色区域', materialCatalog), null);
 
@@ -144,24 +148,70 @@ test('badge masked gold semantics use intrinsic color with a guarded fallback', 
     assert.equal(semantic['10'].inputs.color_policy, 'material_intrinsic');
     assert.equal(semantic['10'].inputs.intrinsic_color_hex, '#c8a86b');
     assert.equal(semantic['10'].inputs.material_id, 'satin_gold');
-    assert.equal(semantic['10'].inputs.deterministic_fallback, true);
-    assert.equal(semantic['10'].inputs.preserve_optics, false);
+    assert.equal(semantic['10'].inputs.deterministic_fallback, false);
+    assert.equal(semantic['10'].inputs.preserve_optics, true);
     assert.deepEqual(semantic['8'].inputs.edit_candidate, ['10', 0]);
-    assert.deepEqual(semantic['9'].inputs.raw, ['10', 0]);
+    assert.deepEqual(semantic['9'].inputs.raw, ['6', 0]);
+    assert.deepEqual(semantic['9'].inputs.corrected, ['10', 0]);
     assert.deepEqual(semantic[OUTPUT_ID].inputs.images, ['9', 0]);
 
     const material = compile({ ...defaultDraft(), edit: 'material', material: 'satin_gold' });
     assert.deepEqual(material['8'].inputs.edit_candidate, ['10', 0]);
     assert.equal(material['10'].inputs.material_id, 'satin_gold');
-    assert.equal(material['10'].inputs.deterministic_fallback, true);
-    assert.equal(material['10'].inputs.preserve_optics, false);
+    assert.equal(material['10'].inputs.deterministic_fallback, false);
+    assert.equal(material['10'].inputs.preserve_optics, true);
     assert.equal(material['5'], undefined);
     assert.match(material['6'].inputs.prompt, /#C8A86B/i);
 });
 
+test('only masked badge silver uses the marked guide when available', () => {
+    const cases = [
+        { ...defaultDraft(), edit: 'material', material: 'satin_silver' },
+        { ...defaultDraft(), edit: 'material', material: '亚银' },
+        { ...defaultDraft(), text: '把遮罩选区转为哑光银材质' },
+    ];
+    for (const draft of cases) {
+        const options = { base, mask, ...dimensions, draft, profile, seed: 11, kind: 'badge' };
+        assert.equal(requiresEditGuide(draft, 'badge'), true);
+        assert.equal(requiresEditGuide(draft, 'exhibition'), false);
+        const marked = compileEdit({ ...options, guide });
+        const inputs = marked['6'].inputs;
+        assert.equal(inputs['model.mask'], undefined);
+        assert.deepEqual(inputs['model.images.image_1'], ['1', 0]);
+        assert.deepEqual(inputs['model.images.image_2'], ['3', 0]);
+        assert.match(inputs.prompt, /红色覆盖只标出/);
+        assert.match(inputs.prompt, /宽而柔和的金属反射/);
+        assert.match(inputs.prompt, /暗部仍应清楚呈现银灰/);
+        assert.deepEqual(marked['8'].inputs.edit_mask, ['14', 0]);
+        assert.equal(marked['14'].class_type, 'ThresholdMask');
+        assert.deepEqual(marked['14'].inputs, { mask: ['2', 0], value: 0.5 });
+        assert.deepEqual(marked['10'].inputs.region_mask, ['14', 0]);
+        assert.deepEqual(marked['9'].inputs.mask, ['14', 0]);
+        assert.deepEqual(marked['9'].inputs.raw, ['6', 0]);
+        assert.deepEqual(marked['13'], {
+            class_type: 'SaveImage',
+            inputs: { images: ['6', 0], filename_prefix: 'DAELab/LocalEditCandidates/satin_silver' },
+        });
+        assert.deepEqual(marked[OUTPUT_ID].inputs.images, ['9', 0]);
+        assert.equal(marked['10'].inputs.deterministic_fallback, false);
+
+        const legacy = compileEdit(options);
+        assert.deepEqual(legacy['6'].inputs['model.mask'], ['14', 0]);
+        assert.equal(legacy['6'].inputs['model.images.image_2'], undefined);
+        assert.doesNotMatch(legacy['6'].inputs.prompt, /红色覆盖只标出/);
+    }
+    for (const material of ['satin_gold', 'glitter', 'rhinestone', 'baked_enamel', 'transparent_lacquer']) {
+        const draft = { ...defaultDraft(), edit: 'material', material };
+        assert.equal(requiresEditGuide(draft, 'badge'), false);
+        const output = compileEdit({ base, mask, guide, ...dimensions, draft, profile, seed: 11, kind: 'badge' });
+        assert.deepEqual(output['6'].inputs['model.mask'], ['14', 0]);
+        assert.equal(output['6'].inputs['model.images.image_2'], undefined);
+    }
+});
+
 test('exhibition local editing saves four independent results with the selected quality', () => {
     const draft = {...defaultDraft(), edit:'replace', replacement};
-    const compile = options => compileEdit({base,mask,guide,...dimensions,draft,profile,seed:7,count:4,quality:'high',...options});
+    const compile = options => compileEdit({base,mask,guide,...dimensions,draft,profile,kind:'exhibition',seed:7,count:4,quality:'high',...options});
     const output = compile({});
     const calls = Object.values(output).filter(node => node.class_type === 'OpenAIGPTImageNodeV2');
     assert.deepEqual(calls.map(node => node.inputs.seed), [7,8,9,10]);
@@ -174,7 +224,7 @@ test('exhibition local editing saves four independent results with the selected 
     }
     assert.deepEqual(['90','91','92','93'].map(id => output[id].inputs.images[0]), ['8','8_1','8_2','8_3']);
     assert.match(compile({additionalText:'保留窗框'})['6'].inputs.prompt, /保留窗框/);
-    assert.equal(compile({draft:{...draft,edit:'material',material:'烤漆'}})['5'].inputs.additional_details, '');
+    assert.throws(() => compile({draft:{...draft,edit:'material',material:'烤漆'}}), /不支持/);
     assert.throws(() => compile({draft:{...draft,edit:'semantic',text:'  '}}), /请输入修改描述/);
     assert.throws(() => compile({quality:'unknown'}), /不支持所选质量/);
     for (const count of [1,2,3]) {
@@ -190,19 +240,69 @@ test('image replacement uses separate guides and composites only inside the mask
     assert.equal(output['6'].inputs['model.mask'],undefined);
     assert.deepEqual(output['6'].inputs['model.images.image_3'],['4',0]);
     assert.equal(output['4'].inputs.image,'DAELab/Cutout/cut.png [output]');
-    assert.deepEqual(output['8'].inputs.edit_mask,['2',0]);
+    assert.deepEqual(output['8'].inputs.edit_mask,['14',0]);
     assert.equal(output['7'].inputs.width,640);
 });
 
-test('annotation is a separate image reference and permits only semantic edit', () => {
-    const draft = {...defaultDraft(),edit:'replace',text:'调整帆板'};
-    setPosition(draft,'annotation');
-    assert.equal(draft.edit,'semantic');
-    const output = graph(draft);
-    assert.equal(output['6'].inputs['model.mask'],undefined);
-    assert.deepEqual(output['6'].inputs['model.images.image_2'],['3',0]);
-    assert.equal(output['2'],undefined);
-    assert.throws(()=>graph({...draft,edit:'material'}),/不支持/);
+test('badge annotation uses the annotated guide for all three edits', () => {
+    for (const edit of ['semantic', 'replace', 'material']) {
+        const draft = { ...defaultDraft(), edit, text: '调整帆板', replacement, material: 'satin_silver' };
+        setPosition(draft, 'annotation', 'badge');
+        assert.equal(draft.edit, edit);
+        const output = compileEdit({ base, guide, ...dimensions, draft, profile, seed: 1, kind: 'badge' });
+        const inputs = output['6'].inputs;
+        assert.deepEqual(inputs['model.images.image_2'], ['3', 0]);
+        assert.deepEqual(inputs['model.images.image_3'], edit === 'replace' ? ['4', 0] : undefined);
+        assert.equal(inputs['model.mask'], undefined);
+        assert.equal(output['2'], undefined);
+        assert.equal(output['10'], undefined);
+        assert.match(inputs.prompt, /红色圈线/);
+        if (edit === 'material') assert.match(inputs.prompt, /#C7CBD0/);
+    }
+});
+
+test('all badge annotation materials locate the target through the marked guide', () => {
+    const catalog = {
+        baked_enamel: { label: '烤漆' },
+        transparent_lacquer: { label: '透明漆' },
+        satin_gold: { label: '亚金' },
+        satin_silver: { label: '亚银' },
+        glitter: { label: '闪粉' },
+        rhinestone: { label: '水钻' },
+    };
+    for (const [material, preset] of Object.entries(catalog)) {
+        const draft = { ...defaultDraft(), position: 'annotation', edit: 'material', material };
+        const output = compileEdit({ base, guide, ...dimensions, draft, profile, seed: 1, kind: 'badge', materialCatalog: catalog });
+        const prompt = output['5']?.inputs.base_prompt ?? output['6'].inputs.prompt;
+        assert.match(prompt, /红色圈线仅指示要改的对象/);
+        assert.doesNotMatch(prompt, /遮罩|选区/);
+        if (output['5']) assert.equal(output['5'].inputs.material_id, preset.label);
+        else assert.match(prompt, new RegExp(preset.label));
+        assert.deepEqual(output['6'].inputs['model.images.image_2'], ['3', 0]);
+        assert.equal(output['6'].inputs['model.images.image_3'], undefined);
+        assert.equal(output['6'].inputs['model.mask'], undefined);
+    }
+});
+
+test('exhibition keeps semantic and image editing enabled and rejects material in either position', () => {
+    for (const position of ['mask', 'annotation']) {
+        assert.deepEqual(editModes(position, 'exhibition'), ['semantic', 'replace']);
+        const draft = { ...defaultDraft(), position, edit: 'material', material: 'satin_silver' };
+        const compile = () => compileEdit({ base, mask, guide, ...dimensions, draft, profile, seed: 1, kind: 'exhibition' });
+        assert.throws(compile, /不支持/);
+        setPosition(draft, position, 'exhibition');
+        assert.equal(draft.edit, 'semantic');
+        assert.equal(draft.material, 'satin_silver');
+        draft.text = '调整帆板';
+        const semantic = compile()['6'].inputs;
+        assert.deepEqual(semantic['model.images.image_2'], position === 'annotation' ? ['3', 0] : undefined);
+        draft.edit = 'replace';
+        draft.replacement = replacement;
+        const image = compile()['6'].inputs;
+        assert.deepEqual(image['model.images.image_2'], ['3', 0]);
+        assert.deepEqual(image['model.images.image_3'], ['4', 0]);
+        assert.match(image.prompt, position === 'annotation' ? /红色圈线/ : /红色覆盖区/);
+    }
 });
 
 test('cutout paths execute independently and require a positive target', () => {

@@ -102,6 +102,8 @@ DAELab 维护的 ComfyUI 自定义节点库。
 - `AppModeLoadImage` 保留原生 `LoadImage` 的上传、Mask 和缓存语义，同时参与应用输入的 Bypass 显隐；`polygon_mask_app_mode_load_image_compat.js` 负责让 Polygon Mask 正确识别该节点。
 - 普通工作流画布仍保留原生 socket、widget 和序列化键；组合面板只改变应用构建器中的呈现方式，不改变后端输入名称。
 
+展厅和徽章的局部修改支持在颜色和多边形遮罩上补绘与局部擦除。「撤销笔画」撤销当前遮罩方式下最后一次补绘或擦除。单击多边形边缘可添加顶点，拖动内部可整体移动。预览和导出的二值遮罩使用同一选区。
+
 ## 依赖与交付
 
 - 请复制或克隆整个仓库目录，不要只复制单个 `nodes/<name>/` 子目录；根 `__init__.py` 负责节点注册，`WEB_DIRECTORY = "./web"` 负责加载组合面板、缩略图和交互脚本。
@@ -118,6 +120,8 @@ DAELab 维护的 ComfyUI 自定义节点库。
 python -m unittest discover -s tests -p "test_*.py"
 node --test tests/*.test.mjs
 ```
+
+遮罩交互可在隔离 ComfyUI 上使用 Playwright 验证。将 `COMFY_URL` 指向隔离实例后运行 `node tools/exhibition_element_ui_lint.cjs --mask-gestures`。测试覆盖两套工作流的擦除、撤销、顶点编辑、二值导出和保存重载。
 
 完整编译检查请在 ComfyUI 根目录执行：
 

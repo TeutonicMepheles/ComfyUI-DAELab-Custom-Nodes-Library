@@ -686,7 +686,11 @@ class BadgeMaterialConstraintV1:
             "minimum_visible_p95": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 0.4, "step": 0.001}),
             "pattern_seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             "deterministic_fallback": ("BOOLEAN", {"default": True}),
-        }, "optional": {"preserve_optics": ("BOOLEAN", {"default": False}), "preserve_base_lightness": ("BOOLEAN", {"default": False})}}
+        }, "optional": {
+            "preserve_optics": ("BOOLEAN", {"default": False}),
+            "preserve_base_lightness": ("BOOLEAN", {"default": False}),
+            "intrinsic_optics_fallback": ("BOOLEAN", {"default": False}),
+        }}
 
     def constrain(
         self,
@@ -710,6 +714,7 @@ class BadgeMaterialConstraintV1:
         deterministic_fallback=True,
         preserve_optics=False,
         preserve_base_lightness=False,
+        intrinsic_optics_fallback=False,
     ):
         base = _image_float(base_image, "base_image")
         candidate_invalid = not isinstance(candidate_image, torch.Tensor) or not torch.isfinite(candidate_image).all().item()
@@ -727,7 +732,23 @@ class BadgeMaterialConstraintV1:
         if height_value.shape[1:] != (height, width) or mask.shape[1:] != (height, width):
             raise ValueError("base, flat, height, and region mask canvases must match.")
 
-        if preserve_optics:
+        optical_rejection = None
+        if (
+            preserve_optics and intrinsic_optics_fallback and deterministic_fallback
+            and color_policy == "material_intrinsic" and mask.any()
+        ):
+            selected = candidate[mask]
+            difference = (selected - base[mask]).abs().amax(dim=-1)
+            mostly_black = (selected.amax(dim=-1) < .03).float().mean() > .5
+            too_weak = difference.mean() < minimum_visible_mean or torch.quantile(difference, .95) < minimum_visible_p95
+            if candidate_invalid:
+                optical_rejection = "candidate_invalid"
+            elif mostly_black:
+                optical_rejection = "candidate_mostly_black"
+            elif too_weak:
+                optical_rejection = "candidate_output_too_weak"
+
+        if preserve_optics and optical_rejection is None:
             if color_policy not in ("preserve", "material_intrinsic"):
                 raise ValueError("Unsupported optical material color policy.")
             if candidate_invalid:
@@ -755,11 +776,22 @@ class BadgeMaterialConstraintV1:
                     if selected_mask.any():
                         shift = (candidate_lab[batch_index, ..., 0] - base_lab[batch_index, ..., 0])[selected_mask].median()
                         candidate_lab[batch_index, ..., 0] -= shift
+            if material_id == "transparent_lacquer" and color_policy == "preserve":
+                # A clear coating adds reflected light over the substrate.
+                # Keep its existing relief and pigment under the reflection.
+                gloss = (candidate_lab[..., :1] - base_lab[..., :1]).clamp(0, .24)
+                candidate_lab = torch.cat((base_lab[..., :1] + .65 * gloss,
+                                           base_lab[..., 1:] * (1 - gloss)), dim=-1)
             chroma_delta = candidate_lab[..., 1:] - base_lab[..., 1:]
             radius = torch.linalg.vector_norm(chroma_delta, dim=-1, keepdim=True).clamp_min(1e-6)
-            # Permit highlight desaturation, but limit unrelated hue shifts in the body color.
-            highlight = ((candidate_lab[..., :1] - base_lab[..., :1] - .05) / .25).clamp(0, 1)
-            limit = .035 + .065 * highlight
+            # Metals should desaturate at bright reflections relative to their
+            # own body color. A dark painted base must not desaturate the metal.
+            if color_policy == "material_intrinsic":
+                highlight = ((candidate_lab[..., :1] - intrinsic_lab[..., :1] - .04) / .16).clamp(0, 1)
+                limit = .025 + .065 * highlight
+            else:
+                highlight = ((candidate_lab[..., :1] - base_lab[..., :1] - .05) / .25).clamp(0, 1)
+                limit = .035 + .065 * highlight
             corrected_chroma = base_lab[..., 1:] + chroma_delta * (limit / radius).clamp(max=1)
             corrected = _oklab_to_rgb(torch.cat((candidate_lab[..., :1], corrected_chroma), dim=-1))
             output = torch.where(mask.unsqueeze(-1), corrected, base)
@@ -913,6 +945,7 @@ class BadgeMaterialConstraintV1:
         candidate_metrics = measure(constrained)
         candidate_safe = (
             not candidate_invalid
+            and optical_rejection is None
             and not candidate_signal_report["weak"]
             and candidate_metrics["mean_chroma"] <= float(mean_chroma_limit)
             and candidate_metrics["p95_chroma"] <= float(p95_chroma_limit)
@@ -927,7 +960,9 @@ class BadgeMaterialConstraintV1:
         output_source = "gpt_candidate"
         final_metrics = candidate_metrics
         if not candidate_safe:
-            if candidate_invalid:
+            if optical_rejection is not None:
+                fallback_reason = optical_rejection
+            elif candidate_invalid:
                 fallback_reason = "candidate_invalid"
             elif candidate_signal_report["weak"]:
                 fallback_reason = "candidate_material_signal_too_weak"

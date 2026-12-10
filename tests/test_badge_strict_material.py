@@ -13,6 +13,23 @@ SPEC.loader.exec_module(MODULE)
 
 
 class BadgeStrictMaterialTests(unittest.TestCase):
+    def test_clear_lacquer_preserves_substrate_and_adds_only_model_highlights(self):
+        base, mask, height = self.make_square()
+        base[..., ::2, :] = .35
+        base[..., 1::2, :] = .65
+        candidate = torch.full_like(base, .20)
+        candidate[:, base.shape[1] // 2, :, :] = .95
+        output = MODULE.BadgeMaterialConstraintV1().constrain(
+            base, candidate, base, height, mask, material_id="transparent_lacquer",
+            preserve_optics=True, preserve_base_lightness=True,
+        )[0]
+        torch.testing.assert_close(output[mask <= .5], base[mask <= .5])
+        base_light = MODULE._rgb_to_oklab(base)[..., 0]
+        output_light = MODULE._rgb_to_oklab(output)[..., 0]
+        self.assertTrue(torch.all(output_light >= base_light - 1e-5))
+        self.assertGreater((output_light - base_light).max().item(), .05)
+        self.assertGreater(output[0, base.shape[1] // 2, :, 0].std().item(), .07)
+
     def test_black_metal_candidate_is_rejected_before_compositing(self):
         base, mask, height = self.make_square()
         with self.assertRaisesRegex(ValueError, '停止合成'):
@@ -29,6 +46,53 @@ class BadgeStrictMaterialTests(unittest.TestCase):
                 preserve_base_lightness=True)[0]
             torch.testing.assert_close(output[mask <= .5], base[mask <= .5])
             torch.testing.assert_close(output[mask > .5], candidate[mask > .5], atol=1e-5, rtol=1e-5)
+
+    def test_neutral_model_candidate_keeps_distinct_metal_body_colors(self):
+        base, mask, height = self.make_square()
+        base[:] = torch.tensor([.12, .14, .15])
+        candidate = torch.linspace(.57, .97, base.shape[2])[None, None, :, None].expand_as(base)
+        constraint = MODULE.BadgeMaterialConstraintV1()
+        outputs = []
+        for material, color in (("satin_gold", "#c8a86b"), ("satin_silver", "#c7cbd0")):
+            result = constraint.constrain(
+                base, candidate, base, height, mask, color_policy="material_intrinsic",
+                material_id=material, intrinsic_color_hex=color, preserve_optics=True,
+            )
+            self.assertTrue(torch.equal(result[0][mask <= .5], base[mask <= .5]))
+            outputs.append(MODULE._rgb_to_oklab(result[0]))
+        gold, silver = outputs
+        body = (mask > .5) & (candidate[..., 0] < .77)
+        reflection = (mask > .5) & (candidate[..., 0] > .86)
+        self.assertGreater((gold[..., 2] - silver[..., 2])[body].mean().item(), .04)
+        self.assertLess(silver[..., 2][body].abs().mean().item(), .025)
+        self.assertLess(gold[..., 2][reflection].mean().item(), gold[..., 2][body].mean().item())
+        candidate_l = MODULE._rgb_to_oklab(candidate)[..., 0]
+        for output in outputs:
+            torch.testing.assert_close(output[..., 0][body], candidate_l[body], atol=1e-5, rtol=1e-5)
+
+    def test_local_optical_metals_only_fall_back_on_an_unusable_candidate(self):
+        base, mask, height = self.make_square()
+        selected = mask > .5
+        constraint = MODULE.BadgeMaterialConstraintV1()
+        for material, color in (("satin_gold", "#c8a86b"), ("satin_silver", "#c7cbd0")):
+            light = torch.linspace(.75, 1., base.shape[2])[None, None, :, None]
+            candidate = MODULE._parse_hex(color, device=base.device).view(1, 1, 1, 3).expand_as(base) * light
+            params = dict(color_policy="material_intrinsic", material_id=material,
+                          intrinsic_color_hex=color, preserve_optics=True, intrinsic_optics_fallback=True,
+                          minimum_visible_mean=.006, minimum_visible_p95=.025,
+                          high_frequency_strength=1)
+            for image, fallback in ((candidate, False), (base, True), (torch.zeros_like(base), True)):
+                result = constraint.constrain(base, image, base, height, mask, **params)
+                output = result[0]
+                report = json.loads(result[-1])
+                self.assertEqual(report["fallback"], fallback)
+                self.assertTrue(torch.equal(output[~selected], base[~selected]))
+                if fallback:
+                    self.assertTrue(report["output_valid"])
+                    self.assertEqual(report["output_source"], "deterministic_material_fallback")
+                else:
+                    self.assertTrue(report["accepted"])
+                    torch.testing.assert_close(output[selected], candidate[selected], atol=1e-5, rtol=1e-5)
 
     def test_optical_edit_retains_broad_reflection_and_protects_outside(self):
         base, mask, height = self.make_square()

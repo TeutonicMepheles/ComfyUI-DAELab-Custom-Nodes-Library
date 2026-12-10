@@ -26,7 +26,7 @@ MODEL_UI_REVISIONS = {
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
     "exhibition_generation_adapter.js": "20261119-local-edit",
-    "image_editing_app.js": "20261210-local-edit-modes",
+    "image_editing_app.js": "20261210-silver-guide",
 }
 
 

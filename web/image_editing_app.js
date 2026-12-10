@@ -22,7 +22,7 @@ import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=202
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-local-edit-modes';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, requiresEditGuide, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-silver-guide';
 import { createSelectionEditor } from './image_editing_selection.mjs?v=mask-eraser';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 import { wrapMaterialIndex } from './material_prompt_model.mjs';
@@ -174,7 +174,12 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation) {
             }
         } else if (record?.status?.status_str === 'error') {
             const failure = record.status.messages?.find(([kind]) => ['execution_error','execution_interrupted'].includes(kind))?.[1];
-            throw new Error(failure?.exception_message || '处理失败。');
+            const savedCandidates = Object.entries(record.outputs ?? {})
+                .filter(([id]) => output[id]?.inputs.filename_prefix?.startsWith('DAELab/LocalEditCandidates/'))
+                .flatMap(([, value]) => (value.images ?? []).map(sourceRef).filter(Boolean))
+                .map(ref => [ref.subfolder, ref.filename].filter(Boolean).join('/'));
+            const candidateNotice = savedCandidates.length ? ' 原始候选图已保存于 output/' + savedCandidates.join('；output/') + '。' : '';
+            throw new Error((failure?.exception_message || '处理失败。') + candidateNotice);
         }
         if (!stopSent && record?.outputs) {
             const groups = outputIds.map(id => (record.outputs[id]?.images ?? []).map(sourceRef).filter(Boolean));
@@ -716,7 +721,7 @@ function mount(graph, root, stage, marker) {
                 if (!profile || !state.base) return null;
                 const item = draft();
                 if (item.edit === 'replace' && !sourceRef(item.replacement)) return null;
-                const references = item.edit === 'replace' ? 3 : item.position === 'annotation' ? 2 : 1;
+                const references = item.edit === 'replace' ? 3 : requiresEditGuide(item, marker.kind, materialCatalog) ? 2 : 1;
                 const parameters = Object.fromEntries(Object.entries(profile.parameters).map(([key, rule]) => [key, rule.default]));
                 const single = executionPriceInput(profile, { ...parameters, quality: config.quality, count: 1 }, references);
                 return single && { ...single, batchCount: config.count };
@@ -964,7 +969,7 @@ function mount(graph, root, stage, marker) {
                 const pictures=editor.exports();
                 const [mask,guide]=await Promise.all([
                     pictures.mask ? uploadCanvas(pictures.mask,'mask') : null,
-                    snapshot.edit==='replace'||snapshot.position==='annotation' ? uploadCanvas(pictures.guide,'guide') : null,
+                    requiresEditGuide(snapshot, marker.kind, materialCatalog) ? uploadCanvas(pictures.guide,'guide') : null,
                 ]);
                 output=compileEdit({
                     base, draft:snapshot, mask, guide, width:pictures.width, height:pictures.height,

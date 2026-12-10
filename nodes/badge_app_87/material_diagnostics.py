@@ -64,6 +64,10 @@ class Badge87MaterialDiagnostics:
             final = stages['composite']
             checks = {key: final[key] >= policy.get('minimum_'+key,0.) for key in
                       ('visible_mean','visible_p95','added_highlight_fraction')}
+            for key in ('visible_mean', 'visible_p95'):
+                minimum = policy.get('minimum_raw_'+key)
+                if minimum is not None:
+                    checks['raw_'+key] = stages['raw'][key] >= minimum
             checks['outside_unchanged'] = final['outside_max'] == 0.
             reference = arrays['base'][index]
             raw_black = (arrays['raw'][index].max(-1) < .03) & (reference.max(-1) > .08)

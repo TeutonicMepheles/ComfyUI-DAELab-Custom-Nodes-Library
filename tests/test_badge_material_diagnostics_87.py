@@ -51,6 +51,21 @@ class DiagnosticsTests(unittest.TestCase):
             D.Badge87MaterialDiagnostics().inspect(base,base,base,base,mask,
                 json.dumps({'minimum_visible_mean':.006,'enforce_visibility':True}))
 
+    def test_raw_visibility_requires_model_change_before_color_correction(self):
+        base = torch.full((1, 32, 32, 3), .3)
+        mask = torch.ones((1, 32, 32))
+        corrected = base + .2
+        policy = json.dumps({
+            'minimum_visible_mean': .006, 'minimum_visible_p95': .025,
+            'minimum_raw_visible_mean': .006, 'minimum_raw_visible_p95': .025,
+            'enforce_visibility': True,
+        })
+        with self.assertRaisesRegex(ValueError, '可见变化'):
+            D.Badge87MaterialDiagnostics().inspect(base, base, corrected, corrected, mask, policy)
+        raw = base + .1
+        result = D.Badge87MaterialDiagnostics().inspect(base, raw, corrected, corrected, mask, policy)
+        self.assertTrue(json.loads(result['result'][1])['samples'][0]['visibility_passed'])
+
     def test_dark_speckles_do_not_count_as_added_highlights(self):
         base = torch.full((1,32,32,3),.3)
         dark = base.clone(); dark[:,::4,::4,:] = .02

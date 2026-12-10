@@ -99,19 +99,21 @@ const BADGE_MATERIAL_COLOR_POLICIES = Object.freeze({
 });
 const BADGE_INTRINSIC_PROMPTS = Object.freeze({
     satin_gold: '将目标表面原有底色替换为浅暖金色（参考 #C8A86B），呈现亚金缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留图案边界、原有光照方向和细节。暗部仍应清楚呈现暖金色，避免大面积黑块、透明孔洞和镜面反光。',
-    satin_silver: '将目标表面统一改为明亮中性银灰色（#C7CBD0）的亚银缎面金属，目标区域应清楚可见；保留原有浮雕、图案边界、光照方向和柔和金属反射，其他内容不变。',
+    satin_silver: '将目标表面的原有底色换成中性浅银灰色（参考 #C7CBD0），呈现亚银缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留轮廓、文字、光照方向和细节。中间调和暗部仍应清楚呈现银灰质感，避免大面积黑块、透明孔洞、镜面反光、纯白填色或灰色塑料质感。',
 });
 const BADGE_BASECOLOR_PROMPTS = Object.freeze({
     glitter: '在整个目标区域均匀加入极细、无色透明的闪粉颗粒，颗粒密度和亮度保持一致，只产生细小柔和的多点反光。严格保留原图 BaseColor、色相、饱和度、颜色分区和整体亮度，不得出现暗黑色表面、局部聚集团块、大颗亮片或高对比噪声。',
     rhinestone: '在整个目标区域均匀加入细小、浅层、无色透明的水钻晶体反光，晶体尺寸和间距一致，刻面细节克制，只折射已有画面。严格保留原图 BaseColor和整体亮度，不得出现明显凸起的珠宝感、深黑刻面、黑色孔洞、强烈明暗对比或越出目标范围的晶体。',
 });
-const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|转为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
+const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|换成|变成|转换为|转为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
 
 function resolveBadgeMaterialId(value, materialCatalog = null) {
     const text = String(value ?? '');
     if (BADGE_MATERIAL_COLOR_POLICIES[text]) return text;
     return Object.entries(materialCatalog || {})
-        .find(([, material]) => String(material?.label || '') === text)?.[0] || text;
+        .find(([, material]) => String(material?.label || '') === text)?.[0] ||
+        Object.entries(BADGE_INTRINSIC_MATERIALS).find(([, material]) => material.label === text)?.[0] ||
+        text;
 }
 
 function profileForMaterial(id, materialCatalog = null) {
@@ -134,10 +136,24 @@ function profileForMaterial(id, materialCatalog = null) {
 
 export function semanticMaterialProfile(text, materialCatalog = null) {
     const description = String(text ?? '');
-    if (!MATERIAL_EDIT_ACTION.test(description)) return null;
-    for (const [id, rule] of Object.entries(BADGE_INTRINSIC_MATERIALS)) {
-        if (rule.semantic.test(description)) return profileForMaterial(id, materialCatalog);
-    }
+    const action = MATERIAL_EDIT_ACTION.exec(description);
+    if (!action) return null;
+    const afterAction = description.slice(action.index + action[0].length);
+    const materials = Object.entries(BADGE_INTRINSIC_MATERIALS);
+    const target = materials.find(([, rule]) => rule.semantic.test(afterAction)) ??
+        materials.find(([, rule]) => rule.semantic.test(description));
+    if (target) return profileForMaterial(target[0], materialCatalog);
+    return null;
+}
+
+export function requiresEditGuide(draft, kind, materialCatalog = null) {
+    return draft.position === 'annotation' || draft.edit === 'replace' ||
+        (kind === 'badge' && draft.position === 'mask' && badgeEditMaterial(draft, materialCatalog)?.id === 'satin_silver');
+}
+
+function badgeEditMaterial(draft, materialCatalog) {
+    if (draft.edit === 'material') return profileForMaterial(draft.material, materialCatalog);
+    if (draft.edit === 'semantic' && draft.position === 'mask') return semanticMaterialProfile(draft.text, materialCatalog);
     return null;
 }
 
@@ -181,18 +197,17 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     const hasMask = position === 'mask';
     const references = { [reference(1)]: image };
     const annotationGuide = '图一是原图，图二的红色圈线仅指示要改的对象，请按要求修改该对象，并移除圈线。';
-    if (!hasMask || edit === 'replace') {
+    const maskGuide = '图一是要修改的原图。图二的红色覆盖只标出图一中要修改的区域。以图一为底图，不复制红色标记。';
+    const materialLocation = hasMask ? '仅修改编辑遮罩选中区域的表面材质。' : annotationGuide + '仅修改该对象的表面材质。';
+    const loadedMask = hasMask ? addNode(output, '2', 'LoadImageMask', { image: imageWidgetValue(mask), channel: 'red' }) : null;
+    // Some host decoders introduce gray edge values even in binary PNGs.
+    const maskRef = loadedMask ? addNode(output, '14', 'ThresholdMask', { mask: loadedMask, value: 0.5 }) : null;
+    const badgeMasked = kind === 'badge' && hasMask;
+    const badgeMaterial = kind === 'badge' ? badgeEditMaterial(draft, materialCatalog) : null;
+    const guidedSilver = badgeMasked && badgeMaterial?.id === 'satin_silver' && Boolean(sourceRef(guide));
+    if (!hasMask || edit === 'replace' || guidedSilver) {
         references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });
     }
-    const maskRef = hasMask ? addNode(output, '2', 'LoadImageMask', { image: imageWidgetValue(mask), channel: 'red' }) : null;
-    const badgeMasked = kind === 'badge' && hasMask;
-    const badgeMaterial = kind === 'badge'
-        ? (edit === 'material'
-            ? profileForMaterial(draft.material, materialCatalog)
-            : badgeMasked && edit === 'semantic'
-                ? semanticMaterialProfile(description, materialCatalog)
-                : null)
-        : null;
     let prompt;
 
     if (edit === 'replace') {
@@ -206,9 +221,8 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
         const intrinsicPrompt = BADGE_INTRINSIC_PROMPTS[badgeMaterial?.id];
         const preservePrompt = BADGE_BASECOLOR_PROMPTS[badgeMaterial?.id];
         const preserveBaseColor = badgeMaterial?.colorPolicy === 'preserve';
-        const materialLocation = hasMask ? '仅修改编辑遮罩选中区域的表面材质。' : annotationGuide + '仅修改该对象的表面材质。';
         prompt = intrinsicPrompt
-            ? materialLocation + intrinsicPrompt + common + (details ? '\n' + details : '')
+            ? (guidedSilver ? maskGuide : materialLocation) + intrinsicPrompt + common + (details ? '\n' + details : '')
             : preservePrompt
                 ? materialLocation + preservePrompt + common + (details ? '\n' + details : '')
             : addNode(output, '5', 'GPTImage2MaterialPrompt', {
@@ -220,7 +234,9 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
             });
     } else {
         if (!description) throw new Error('请输入修改描述。');
-        prompt = (hasMask ? '只修改指定遮罩内的区域。' : annotationGuide) + common + '\n' + description;
+        const location = guidedSilver ? maskGuide : hasMask ? '只修改指定遮罩内的区域。' : annotationGuide;
+        const finish = badgeMaterial?.id === 'satin_silver' ? BADGE_INTRINSIC_PROMPTS.satin_silver : '';
+        prompt = location + finish + common + '\n' + description;
     }
 
     const inputs = {
@@ -230,7 +246,7 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
         [fields.seed]: seed,
         ...references,
     };
-    if (hasMask && edit !== 'replace') inputs[fields.mask] = maskRef;
+    if (hasMask && edit !== 'replace' && !guidedSilver) inputs[fields.mask] = maskRef;
     if (badgeMasked && fields.background) inputs[fields.background] = 'opaque';
     if (quality !== undefined) inputs[fields.quality] = quality;
     const outputs = editOutputIds(count);
@@ -238,6 +254,12 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
         const suffix = index ? '_' + index : '';
         const generation = { ...inputs, [fields.seed]: (seed + index) & 0x7fffffff };
         let result = addNode(output, '6' + suffix, 'OpenAIGPTImageNodeV2', generation);
+        if (badgeMasked && badgeMaterial) {
+            // Comfy schedules ready output nodes before the synchronous postprocessors.
+            addNode(output, '13' + suffix, 'SaveImage', {
+                images: result, filename_prefix: 'DAELab/LocalEditCandidates/' + badgeMaterial.id,
+            });
+        }
         if (hasMask) {
             // Each candidate is aligned to the base dimensions before compositing.
             const candidate = addNode(output, '7' + suffix, 'ImageScale', { image: result, upscale_method: 'bilinear', width, height, crop: 'disabled' });
@@ -263,9 +285,8 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
                     minimum_visible_mean: 0.006,
                     minimum_visible_p95: 0.025,
                     pattern_seed: generation[fields.seed],
-                    deterministic_fallback: !preserveBaseColor,
+                    deterministic_fallback: false,
                     preserve_optics: true,
-                    ...(!preserveBaseColor && { intrinsic_optics_fallback: true }),
                     preserve_base_lightness: preserveBaseColor,
                 });
             }
@@ -274,9 +295,10 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
             });
             result = badgeMaterial
                 ? addNode(output, '9' + suffix, 'DAELAB.Badge87MaterialDiagnosticsV1', {
-                    base: image, raw: constrained, corrected: constrained, composite, mask: maskRef,
+                    base: image, raw: result, corrected: constrained, composite, mask: maskRef,
                     policy_json: JSON.stringify({
                         enforce_visibility: true, maximum_raw_black_fraction: 0.15,
+                        minimum_raw_visible_mean: 0.006, minimum_raw_visible_p95: 0.025,
                         maximum_raw_transparent_fraction: 0.05,
                         minimum_visible_mean: 0.006, minimum_visible_p95: 0.025,
                     }),

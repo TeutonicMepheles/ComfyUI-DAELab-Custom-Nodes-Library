@@ -22,8 +22,8 @@ import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=202
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-exhibition-annotation';
-import { createSelectionEditor } from './image_editing_selection.mjs?v=20261202-preview-resize';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-local-edit-modes';
+import { createSelectionEditor } from './image_editing_selection.mjs?v=mask-eraser';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 import { wrapMaterialIndex } from './material_prompt_model.mjs';
 import { catalogEntries, makeCatalogThumbnailUrl, renderThumbnailGrid, resolveCatalogId } from './thumbnail_selector.mjs';
@@ -586,6 +586,11 @@ function mount(graph, root, stage, marker) {
         drawingActions.setAttribute('aria-label','标记操作');
     }
     const strokeControls = cutout ? drawingActions : element('div',drawingActions,null,'cnl-edit-stroke-controls');
+    const eraser = !cutout && button(strokeControls,'橡皮擦',()=>{
+        tool = tool === 'eraser' && !previewingMask ? '' : 'eraser';
+        previewingMask = false;
+        render();
+    },'eraser-line',true);
     const undoStroke = button(strokeControls,cutout?'撤销标记':'撤销笔画',()=>{
         if (cutout) draft().sam[draft().sam.mode==='bbox'?'boxes':'points'].pop();
         else draft().strokes[draft().position==='annotation'?'annotation':draft().maskKind].pop();
@@ -598,7 +603,6 @@ function mount(graph, root, stage, marker) {
     },'eraser-line',!cutout);
     const polygonReset = !cutout && button(null,'重置多边形',()=>{draft().polygon=structuredClone(DEFAULT_POLYGON);draft().extraPolygons=[];changed();},'restart-line');
     if (polygonReset) {
-        strokeControls.append(undoStroke);
         maskActions.insertBefore(polygonReset, previewMask);
     }
     panel.addEventListener('keydown',event=>{
@@ -652,7 +656,7 @@ function mount(graph, root, stage, marker) {
     const replacementEmpty = replacementPreview && element('span', replacementPreview,
         REFERENCE_IMAGE_EMPTY_TEXT, 'cnl-reference-empty cnl-edit-replacement-empty');
     let replacementPreviewKey;
-    const materialList = operations && element('div',operations,null,'cnl-edit-materials');
+    const materialList = operations && !exhibitionLocal && element('div',operations,null,'cnl-edit-materials');
     let materialCatalog, materialOptions = [];
     if (materialList) {
         materialList.setAttribute('role', 'listbox');
@@ -804,6 +808,13 @@ function mount(graph, root, stage, marker) {
         baseEmpty.hidden = Boolean(state.base);
         baseFrame.classList.toggle('cnl-reference-frame', !baseEmpty.hidden);
         selection.hidden = cutout && (!sam || !loaded);
+        if (editTabs) {
+            const supportedEdits = editModes(item.position, marker.kind);
+            if (!supportedEdits.includes(item.edit)) item.edit = 'semantic';
+            for (const [value, control] of editTabs.buttons) {
+                control.disabled = !supportedEdits.includes(value);
+            }
+        }
         mode?.refresh();scope?.refresh();maskTabs?.refresh();editTabs?.refresh();samTools?.refresh();
         const activeSam = samTools?.buttons.find(([value]) => value === item.sam.mode)?.[1];
         if (activeSam) drawingTools.setAttribute('aria-labelledby', activeSam.id);
@@ -811,14 +822,17 @@ function mount(graph, root, stage, marker) {
             methodBar.hidden = !mask;
             methodSettings.toggleAttribute('data-annotation', annotation);
             const brushActive = tool==='brush' && !previewingMask;
-            brush.hidden = !mask;
+            const eraserActive = tool==='eraser' && !previewingMask;
+            brush.hidden = eraser.hidden = !mask;
+            brush.disabled = eraser.disabled = !loaded;
             brush.setAttribute('aria-checked',String(brushActive));
-            drawingActions.hidden = !annotation && !brushActive;
+            eraser.setAttribute('aria-pressed',String(eraserActive));
+            clearStroke.hidden = !annotation;
+            undoStroke.disabled = !item.strokes[annotation ? 'annotation' : item.maskKind].length;
             previewMask.disabled=!loaded;
             previewMask.setAttribute('aria-pressed',String(previewingMask));
             methodSettings.setAttribute('aria-label',annotation ? '画笔设置' : polygon ? '多边形设置' : '颜色选区设置');
         }
-        if(editTabs)for(const [value,control] of editTabs.buttons)control.hidden=!editModes(item.position, marker.kind).includes(value);
         colorTools.hidden = !colorMode;
         if (!enabled || !colorMode) {
             colorPicker?.close();
@@ -845,7 +859,7 @@ function mount(graph, root, stage, marker) {
             checkpointRow.textContent = '模型文件 · sam3.safetensors · ' + (checkpoint===null?'正在检查':checkpoint?'可用':'未安装');
         }
         if (negativeHint) negativeHint.hidden=item.sam.mode!=='interactive';
-        brushSize.hidden=!(annotation || tool==='brush' && !previewingMask);
+        brushSize.hidden=!(annotation || (tool==='brush' || tool==='eraser') && !previewingMask);
         if (polygonReset) polygonReset.hidden=!polygon;
         canvas.hidden=!source;
         baseResize.update();
@@ -1155,7 +1169,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup,.cnl-expo-camera {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=20261204-segmented-controls',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=mask-eraser',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=shared-camera-reference',import.meta.url).href;
         const font=element('link',document.head);

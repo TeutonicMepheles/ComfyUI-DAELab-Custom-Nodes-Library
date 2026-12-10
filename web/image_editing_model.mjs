@@ -23,12 +23,14 @@ export function installedRmbgModel(model, files) {
 }
 
 const LOCAL_EDIT_MODES = Object.freeze(['semantic', 'replace', 'material']);
+const EXHIBITION_EDIT_MODES = Object.freeze(['semantic', 'replace']);
 const SEMANTIC_EDIT_ONLY = Object.freeze(['semantic']);
 
 export function editModes(position, kind) {
-    if (position === 'mask') return LOCAL_EDIT_MODES;
-    if (position === 'annotation') return kind === 'exhibition' ? LOCAL_EDIT_MODES : SEMANTIC_EDIT_ONLY;
-    return [];
+    if (position !== 'mask' && position !== 'annotation') return [];
+    if (kind === 'exhibition') return EXHIBITION_EDIT_MODES;
+    if (position === 'mask' || kind === 'badge') return LOCAL_EDIT_MODES;
+    return SEMANTIC_EDIT_ONLY;
 }
 
 export function sourceRef(value) {
@@ -84,8 +86,8 @@ export function defaultDraft() {
 }
 
 const BADGE_INTRINSIC_MATERIALS = Object.freeze({
-    satin_gold: { label: '亚金', color: '#c8a86b', semantic: /(?:亚金|金色|金质|镀金|satin\s*gold|\bgold\b)/i },
-    satin_silver: { label: '亚银', color: '#c7cbd0', semantic: /(?:亚银|银色|银质|satin\s*silver|\bsilver\b)/i },
+    satin_gold: { label: '亚金', color: '#c8a86b', semantic: /(?:亚金|哑(?:光)?金|磨砂金|金色|金质|镀金|(?:satin|matte)\s*gold|\bgold\b)/i },
+    satin_silver: { label: '亚银', color: '#c7cbd0', semantic: /(?:亚银|哑(?:光)?银|磨砂银|银色|银质|(?:satin|matte)\s*silver|\bsilver\b)/i },
 });
 const BADGE_MATERIAL_COLOR_POLICIES = Object.freeze({
     baked_enamel: 'preserve',
@@ -96,14 +98,14 @@ const BADGE_MATERIAL_COLOR_POLICIES = Object.freeze({
     rhinestone: 'preserve',
 });
 const BADGE_INTRINSIC_PROMPTS = Object.freeze({
-    satin_gold: '仅修改编辑遮罩选中的区域。将目标表面原有底色替换为浅暖金色（参考 #C8A86B），呈现亚金缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留图案边界、原有光照方向和细节。暗部仍应清楚呈现暖金色，避免大面积黑块、透明孔洞和镜面反光。',
-    satin_silver: '仅修改编辑遮罩选中的区域。将选中区域表面统一改为明亮中性银灰色（#C7CBD0）的亚银缎面金属，目标区域应清楚可见；保留原有浮雕、图案边界、光照方向和柔和金属反射，其他内容不变。',
+    satin_gold: '将目标表面原有底色替换为浅暖金色（参考 #C8A86B），呈现亚金缎面金属。让宽而柔和的金属反射沿原有曲面和浮雕分布，保留图案边界、原有光照方向和细节。暗部仍应清楚呈现暖金色，避免大面积黑块、透明孔洞和镜面反光。',
+    satin_silver: '将目标表面统一改为明亮中性银灰色（#C7CBD0）的亚银缎面金属，目标区域应清楚可见；保留原有浮雕、图案边界、光照方向和柔和金属反射，其他内容不变。',
 });
 const BADGE_BASECOLOR_PROMPTS = Object.freeze({
-    glitter: '仅修改编辑遮罩选中的区域。在整个选区均匀加入极细、无色透明的闪粉颗粒，颗粒密度和亮度保持一致，只产生细小柔和的多点反光。严格保留原图 BaseColor、色相、饱和度、颜色分区和整体亮度，不得出现暗黑色表面、局部聚集团块、大颗亮片或高对比噪声。',
-    rhinestone: '仅修改编辑遮罩选中的区域。在整个选区均匀加入细小、浅层、无色透明的水钻晶体反光，晶体尺寸和间距一致，刻面细节克制，只折射已有画面。严格保留原图 BaseColor和整体亮度，不得出现明显凸起的珠宝感、深黑刻面、黑色孔洞、强烈明暗对比或越出选区的晶体。',
+    glitter: '在整个目标区域均匀加入极细、无色透明的闪粉颗粒，颗粒密度和亮度保持一致，只产生细小柔和的多点反光。严格保留原图 BaseColor、色相、饱和度、颜色分区和整体亮度，不得出现暗黑色表面、局部聚集团块、大颗亮片或高对比噪声。',
+    rhinestone: '在整个目标区域均匀加入细小、浅层、无色透明的水钻晶体反光，晶体尺寸和间距一致，刻面细节克制，只折射已有画面。严格保留原图 BaseColor和整体亮度，不得出现明显凸起的珠宝感、深黑刻面、黑色孔洞、强烈明暗对比或越出目标范围的晶体。',
 });
-const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
+const MATERIAL_EDIT_ACTION = /(?:替换|改为|改成|变成|转换为|转为|做成|呈现|生成|覆盖|赋予|应用|replace|change|convert)/i;
 
 function resolveBadgeMaterialId(value, materialCatalog = null) {
     const text = String(value ?? '');
@@ -184,10 +186,10 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     }
     const maskRef = hasMask ? addNode(output, '2', 'LoadImageMask', { image: imageWidgetValue(mask), channel: 'red' }) : null;
     const badgeMasked = kind === 'badge' && hasMask;
-    const badgeMaterial = badgeMasked
+    const badgeMaterial = kind === 'badge'
         ? (edit === 'material'
             ? profileForMaterial(draft.material, materialCatalog)
-            : edit === 'semantic'
+            : badgeMasked && edit === 'semantic'
                 ? semanticMaterialProfile(description, materialCatalog)
                 : null)
         : null;
@@ -204,15 +206,15 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
         const intrinsicPrompt = BADGE_INTRINSIC_PROMPTS[badgeMaterial?.id];
         const preservePrompt = BADGE_BASECOLOR_PROMPTS[badgeMaterial?.id];
         const preserveBaseColor = badgeMaterial?.colorPolicy === 'preserve';
-        const materialLocation = hasMask ? '修改选区内的表面材质。' : annotationGuide + '仅修改该对象的表面材质。';
+        const materialLocation = hasMask ? '仅修改编辑遮罩选中区域的表面材质。' : annotationGuide + '仅修改该对象的表面材质。';
         prompt = intrinsicPrompt
-            ? intrinsicPrompt + common + (details ? '\n' + details : '')
+            ? materialLocation + intrinsicPrompt + common + (details ? '\n' + details : '')
             : preservePrompt
-                ? preservePrompt + common + (details ? '\n' + details : '')
+                ? materialLocation + preservePrompt + common + (details ? '\n' + details : '')
             : addNode(output, '5', 'GPTImage2MaterialPrompt', {
                 material_id: materialCatalog?.[draft.material]?.label || draft.material,
                 base_prompt: (preserveBaseColor
-                    ? '仅修改选区内的表面材质；严格保持原图 BaseColor、色相、饱和度、颜色分区和整体明度，只改变颗粒、透明层、晶体或表面光学响应。'
+                    ? materialLocation + '严格保持原图 BaseColor、色相、饱和度、颜色分区和整体明度，只改变颗粒、透明层、晶体或表面光学响应。'
                     : materialLocation) + common,
                 additional_details: details,
             });
@@ -261,9 +263,9 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
                     minimum_visible_mean: 0.006,
                     minimum_visible_p95: 0.025,
                     pattern_seed: generation[fields.seed],
-                    // Never publish a procedural texture when a valid model result exists.
                     deterministic_fallback: !preserveBaseColor,
-                    preserve_optics: preserveBaseColor,
+                    preserve_optics: true,
+                    ...(!preserveBaseColor && { intrinsic_optics_fallback: true }),
                     preserve_base_lightness: preserveBaseColor,
                 });
             }
@@ -272,8 +274,7 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
             });
             result = badgeMaterial
                 ? addNode(output, '9' + suffix, 'DAELAB.Badge87MaterialDiagnosticsV1', {
-                    // Validate the constrained result that will actually be saved.
-                    base: image, raw: constrained, corrected: composite, composite, mask: maskRef,
+                    base: image, raw: constrained, corrected: constrained, composite, mask: maskRef,
                     policy_json: JSON.stringify({
                         enforce_visibility: true, maximum_raw_black_fraction: 0.15,
                         maximum_raw_transparent_fraction: 0.05,

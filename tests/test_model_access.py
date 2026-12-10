@@ -238,6 +238,40 @@ class ModelSubmissionTests(unittest.TestCase):
         graph["1040"]["inputs"]["model.images.image_3"] = ["674", 0]
         self.assertIn("参考图", self.check(graph, marker=marker)["error"]["message"])
 
+    def test_four_tab_build_validates_direct_optional_references_in_order(self):
+        marker = {**MARKER, "layout": "four-tabs-v2",
+                  "build": {**MARKER["build"], "independentLocalEdit": True}}
+        space, other = "model.images.image_1", "model.images.image_2"
+        graph = self.exhibition(prompt=["790", 0])
+        inputs = graph["1040"]["inputs"]
+        graph["674"] = node("LoadImage", image="room.png")
+        graph["735"] = node("DAELAB.AppModeLoadImage", image="object.png")
+        for sources in ((), ("674",), ("735",), ("674", "735")):
+            with self.subTest(sources=sources):
+                inputs.pop(space, None)
+                inputs.pop(other, None)
+                graph["790"] = node("SeedreamExhibitionPromptBuilder", independent_reference_rules=True,
+                                    use_space_reference="674" in sources, use_element_reference="735" in sources)
+                inputs.update({port: [source, 0] for port, source in zip((space, other), sources)})
+                self.assertIsNone(self.check(graph, marker=marker))
+        for invalid in (["735", 0], ["1061", 0], ["674", 1]):
+            inputs[space] = invalid
+            self.assertIsNotNone(self.check(graph, marker=marker))
+        inputs[space] = ["674", 0]
+        graph["735"] = node("PreviewImage")
+        self.assertIsNotNone(self.check(graph, marker=marker))
+        graph["735"] = node("LoadImage", image="object.png")
+        inputs["model.images.image_3"] = ["735", 0]
+        self.assertIsNotNone(self.check(graph, marker=marker))
+        del inputs["model.images.image_3"]
+        self.assertIsNotNone(self.check(graph, marker={**marker, "layout": "legacy"}))
+        graph["790"]["inputs"]["use_element_reference"] = False
+        self.assertIsNotNone(self.check(graph, marker=marker))
+        graph["790"]["inputs"]["independent_reference_rules"] = False
+        inputs.update({space: ["1061", 0], other: ["1056", 0]})
+        graph["1061"]["inputs"]["images"] = ["674", 0]
+        self.assertIsNone(self.check(graph, marker=marker))
+
     def test_badge_enforces_actual_model_and_preserves_local_preview(self):
         params = dict(stage="build", width=1536, height=864, count=4, model=SUNBURST)
         graph = {"out": node(BADGE, request_json=json.dumps(params))}

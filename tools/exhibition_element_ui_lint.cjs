@@ -913,6 +913,38 @@ async function checkVerticalFeatures(page, root, theme, themeSwitch, template) {
     console.log('PASS 展厅功能列表：开关左对齐，关闭自动折叠和置灰，重载后恢复开关和配置。');
 }
 
+async function checkThemeReopen(page, data) {
+    await openAppMode(page, data);
+    const root = page.getByTestId('linear-widgets');
+    const theme = button(root, '主题模板');
+    const themeSwitch = root.getByRole('switch', { name: '主题模板启用' });
+    const row = root.locator('[data-widget-key$=":790:style_thumbnail_dom_selector"]');
+    const thumbnails = row.locator('.gpt-image-preset-thumbnails');
+    if (!(await themeSwitch.isChecked())) await themeSwitch.click();
+    if (await theme.getAttribute('aria-expanded') === 'false') await theme.press('Enter');
+    await visible(thumbnails);
+    for (let cycle = 0; cycle < 2; cycle++) {
+        await themeSwitch.click();
+        await hidden(thumbnails);
+        await visible(theme.and(page.locator(':disabled[aria-expanded="false"]')));
+        await themeSwitch.click();
+        await visible(thumbnails);
+    }
+    // Exercise recovery from a host detach after the expanded row is stable.
+    await row.locator('.gpt-image-preset-selector').evaluate(element => element.remove());
+    await visible(thumbnails);
+    await theme.press('Enter');
+    await hidden(thumbnails);
+    await theme.press('Enter');
+    await visible(thumbnails);
+    const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
+    await toggleAppMode(page);
+    await hidden(thumbnails);
+    await toggleAppMode(page);
+    await visible(thumbnails);
+    return saved;
+}
+
 async function checkExhibitionV2(page) {
     assert.ok(existsSync(v2WorkflowPath),
         'The v2 workflow is unavailable. Set CNL_EXHIBITION_V2_WORKFLOW to the delivered template path.');
@@ -1357,7 +1389,14 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await pressed(preview, false);
     assert.ok(await preview.evaluate(element => element === document.activeElement));
     await button(editor, '标注').click();
-    await checkEditSegments(1);
+    await checkEditSegments(name === '展厅' ? 3 : 1);
+    if (name === '展厅') {
+        await replace.click();
+        await pressed(replace, true);
+        await material.click();
+        await visible(materialList);
+        await semantic.click();
+    }
     await pressed(semantic, true);
     await hidden(methods);
     await hidden(preview);
@@ -1647,12 +1686,44 @@ async function checkResultGallery(page, source, badge) {
     console.log('PASS ' + (badge ? '徽章' : '展厅') + '：结果分行、独立滚动、键盘切换、拖放替换和工作流重载。');
 }
 
+async function checkCameraPreviewSync(page) {
+    const data = readWorkflow(v2WorkflowPath);
+    await openAppMode(page, data);
+    await page.evaluate(() => {
+        const graph = globalThis.comfyAPI.app.app.rootGraph;
+        const camera = graph.getNodeById(graph.extra.daelabExhibitionUiV1.pages.camera.camera);
+        const widget = camera.widgets.find(item => item.name === 'camera_preview');
+        const setPreview = widget.setPreviewImage.bind(widget);
+        globalThis.cnlCameraPreviewCalls = [];
+        widget.setPreviewImage = url => {
+            globalThis.cnlCameraPreviewCalls.push(url);
+            setPreview(url);
+        };
+    });
+    await stage(page, '转视角').click();
+    const card = page.locator('.cnl-expo-camera');
+    await visible(card);
+    const upload = card.locator('input[type="file"]');
+    await upload.setInputFiles({ name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image) });
+    await visible(card.locator('img[src*="' + uploadedName + '"]'));
+    const calls = () => page.evaluate(() => globalThis.cnlCameraPreviewCalls);
+    const afterUpload = await calls();
+    assert.ok(afterUpload.at(-1)?.includes(uploadedName));
+    await button(card, '移除').click();
+    await hidden(card.locator('img[src*="' + uploadedName + '"]'));
+    assert.equal((await calls()).at(-1), null);
+    await stage(page, '效果图生成').click();
+    await stage(page, '转视角').click();
+    await visible(card);
+    assert.equal((await calls()).at(-1), null);
+    console.log('PASS 展厅转视角：上传底图立即刷新相机预览，清空与切换阶段同步。');
+}
+
 async function lint() {
     const browser = await chromium.launch({ headless: true });
     try {
-        const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
         let submissions = 0;
-        await page.route('**/*', route => {
+        const routeRequest = route => {
             const request = route.request();
             const url = new URL(request.url());
             if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
@@ -1669,10 +1740,21 @@ async function lint() {
                 return route.fulfill({ contentType: 'image/svg+xml', body: image });
             }
             return route.continue();
-        });
-        await page.goto(base.href);
-        await page.waitForFunction(() => Boolean(globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById),
-            undefined, { timeout: 60000 });
+        };
+        async function openTestPage() {
+            const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+            await page.route('**/*', routeRequest);
+            await page.goto(base.href);
+            await page.waitForFunction(() => Boolean(globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById),
+                undefined, { timeout: 60000 });
+            return page;
+        }
+        const page = await openTestPage();
+        if (process.argv.includes('--camera-preview')) {
+            await checkCameraPreviewSync(page);
+            assert.equal(submissions, 0, 'Camera preview must not attempt generation.');
+            return;
+        }
         if (process.argv.includes('--results')) {
             await checkResultGallery(page, readWorkflow(v2WorkflowPath), false);
             await checkResultGallery(page, badgeWorkflow, true);
@@ -1693,6 +1775,13 @@ async function lint() {
         }
         if (process.argv.includes('--v2')) {
             await checkExhibitionV2(page);
+            assert.equal(submissions, 0, 'UI lint must not attempt generation.');
+            return;
+        }
+        if (process.argv.includes('--theme-reopen')) {
+            const saved = await checkThemeReopen(page, readWorkflow(v2WorkflowPath));
+            await checkThemeReopen(await openTestPage(), saved);
+            console.log('PASS 展厅主题模板：关闭、重新开启、折叠展开、切换应用模式及保存重载。');
             assert.equal(submissions, 0, 'UI lint must not attempt generation.');
             return;
         }

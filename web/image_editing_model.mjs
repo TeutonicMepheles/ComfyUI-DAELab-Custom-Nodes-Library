@@ -22,7 +22,14 @@ export function installedRmbgModel(model, files) {
     return RMBG_FILES[model]?.every(file=>paths.has((model+'/'+file).toLowerCase())) ?? false;
 }
 
-export const EDIT_MODES = Object.freeze({ mask: ['semantic','replace','material'], annotation: ['semantic'] });
+const LOCAL_EDIT_MODES = Object.freeze(['semantic', 'replace', 'material']);
+const SEMANTIC_EDIT_ONLY = Object.freeze(['semantic']);
+
+export function editModes(position, kind) {
+    if (position === 'mask') return LOCAL_EDIT_MODES;
+    if (position === 'annotation') return kind === 'exhibition' ? LOCAL_EDIT_MODES : SEMANTIC_EDIT_ONLY;
+    return [];
+}
 
 export function sourceRef(value) {
     const image = normalizeImageSelection(value);
@@ -132,9 +139,9 @@ export function semanticMaterialProfile(text, materialCatalog = null) {
     return null;
 }
 
-export function setPosition(draft, position) {
+export function setPosition(draft, position, kind) {
     draft.position = position;
-    if (!EDIT_MODES[position].includes(draft.edit)) draft.edit = 'semantic';
+    if (!editModes(position, kind).includes(draft.edit)) draft.edit = 'semantic';
 }
 
 function addNode(output, id, classType, inputs) {
@@ -155,7 +162,7 @@ function finishPrompt(output, image, prefix) {
 
 export function compileEdit({ base, draft, materialCatalog = null, kind = '', width, height, mask, guide, profile, seed, quality, additionalText = '', count = 1 }) {
     const { position, edit } = draft;
-    if (!EDIT_MODES[position]?.includes(edit)) throw new Error('此位置选择方式不支持该修改方式。');
+    if (!editModes(position, kind).includes(edit)) throw new Error('此位置选择方式不支持该修改方式。');
     if (!profile) throw new Error('此阶段没有可用的图像编辑模型。');
     const fields = profile.execution.inputs;
     const reference = index => `${fields.references}.image_${index}`;
@@ -171,6 +178,10 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     const common = '保持图一的构图、透视、文字和未要求修改的内容。';
     const hasMask = position === 'mask';
     const references = { [reference(1)]: image };
+    const annotationGuide = '图一是原图，图二的红色圈线仅指示要改的对象，请按要求修改该对象，并移除圈线。';
+    if (!hasMask || edit === 'replace') {
+        references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });
+    }
     const maskRef = hasMask ? addNode(output, '2', 'LoadImageMask', { image: imageWidgetValue(mask), channel: 'red' }) : null;
     const badgeMasked = kind === 'badge' && hasMask;
     const badgeMaterial = badgeMasked
@@ -183,14 +194,17 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     let prompt;
 
     if (edit === 'replace') {
-        references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });
         references[reference(3)] = addNode(output, '4', 'LoadImage', { image: imageWidgetValue(draft.replacement) });
-        prompt = '图一是原图。图二中的红色覆盖区指示修改位置，图三是替换素材。按图一的透视、比例和光线在该位置重绘图三所示的对象，不保留图二的覆盖色。' + common + (details ? '\n' + details : '');
+        const instruction = hasMask
+            ? '图一是原图。图二中的红色覆盖区指示修改位置，图三是替换素材。按图一的透视、比例和光线在该位置重绘图三所示的对象，不保留图二的覆盖色。'
+            : annotationGuide + '图三是替换素材。按图一的透视、比例和光线在该位置重绘图三所示的对象。';
+        prompt = instruction + common + (details ? '\n' + details : '');
     } else if (edit === 'material') {
         if (!draft.material) throw new Error('请选择材质。');
         const intrinsicPrompt = BADGE_INTRINSIC_PROMPTS[badgeMaterial?.id];
         const preservePrompt = BADGE_BASECOLOR_PROMPTS[badgeMaterial?.id];
         const preserveBaseColor = badgeMaterial?.colorPolicy === 'preserve';
+        const materialLocation = hasMask ? '修改选区内的表面材质。' : annotationGuide + '仅修改该对象的表面材质。';
         prompt = intrinsicPrompt
             ? intrinsicPrompt + common + (details ? '\n' + details : '')
             : preservePrompt
@@ -199,13 +213,12 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
                 material_id: materialCatalog?.[draft.material]?.label || draft.material,
                 base_prompt: (preserveBaseColor
                     ? '仅修改选区内的表面材质；严格保持原图 BaseColor、色相、饱和度、颜色分区和整体明度，只改变颗粒、透明层、晶体或表面光学响应。'
-                    : '修改选区内的表面材质。') + common,
+                    : materialLocation) + common,
                 additional_details: details,
             });
     } else {
         if (!description) throw new Error('请输入修改描述。');
-        prompt = (hasMask ? '只修改指定遮罩内的区域。' : '图一是原图，图二的红色圈线仅指示要改的对象，请按描述修改该对象，并移除圈线。') + common + '\n' + description;
-        if (!hasMask) references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });
+        prompt = (hasMask ? '只修改指定遮罩内的区域。' : annotationGuide) + common + '\n' + description;
     }
 
     const inputs = {

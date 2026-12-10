@@ -194,7 +194,7 @@ test('image replacement uses separate guides and composites only inside the mask
     assert.equal(output['7'].inputs.width,640);
 });
 
-test('annotation is a separate image reference and permits only semantic edit', () => {
+test('badge annotation is a separate image reference and permits only semantic edit', () => {
     const draft = {...defaultDraft(),edit:'replace',text:'调整帆板'};
     setPosition(draft,'annotation');
     assert.equal(draft.edit,'semantic');
@@ -203,6 +203,21 @@ test('annotation is a separate image reference and permits only semantic edit', 
     assert.deepEqual(output['6'].inputs['model.images.image_2'],['3',0]);
     assert.equal(output['2'],undefined);
     assert.throws(()=>graph({...draft,edit:'material'}),/不支持/);
+});
+
+test('exhibition annotation preserves all three edit modes and sends the annotated guide', () => {
+    for (const edit of ['semantic', 'replace', 'material']) {
+        const draft = { ...defaultDraft(), edit, text: '调整帆板', replacement: base, material: 'gold' };
+        setPosition(draft, 'annotation', 'exhibition');
+        assert.equal(draft.edit, edit);
+        const output = compileEdit({ base, guide, ...dimensions, draft, profile, seed: 1, kind: 'exhibition' });
+        const inputs = output['6'].inputs;
+        assert.deepEqual(inputs['model.images.image_2'], ['3', 0]);
+        assert.deepEqual(inputs['model.images.image_3'], edit === 'replace' ? ['4', 0] : undefined);
+        assert.equal(inputs['model.mask'], undefined);
+        const prompt = edit === 'material' ? output['5'].inputs.base_prompt : inputs.prompt;
+        assert.match(prompt, /红色圈线/);
+    }
 });
 
 test('cutout paths execute independently and require a positive target', () => {

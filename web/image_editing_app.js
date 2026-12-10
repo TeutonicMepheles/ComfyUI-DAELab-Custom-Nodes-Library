@@ -22,7 +22,7 @@ import { createGenerationConfigPanel } from './generation_config_panel.mjs?v=202
 import { executionPriceInput, generationPriceEstimator } from './generation_price.mjs';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
-import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, EDIT_MODES, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261208-badge-uniform-basecolor';
+import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-exhibition-annotation';
 import { createSelectionEditor } from './image_editing_selection.mjs?v=20261202-preview-resize';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 import { wrapMaterialIndex } from './material_prompt_model.mjs';
@@ -444,7 +444,7 @@ function mount(graph, root, stage, marker) {
     const scope = cutout ? null : toggleRow(selection,'位置选择',[
         ['mask','遮罩','contrast-2-line'],['annotation','标注','mark-pen-line'],
     ],()=>draft().position,value=>{
-        setPosition(draft(),value);tool='';previewingMask=false;
+        setPosition(draft(),value,marker.kind);tool='';previewingMask=false;
     });
     const positionTools = cutout ? null : element('div',selection,null,'cnl-edit-position-tools');
     const methodBar = positionTools && element('div',positionTools,null,'cnl-edit-method-bar');
@@ -818,7 +818,7 @@ function mount(graph, root, stage, marker) {
             previewMask.setAttribute('aria-pressed',String(previewingMask));
             methodSettings.setAttribute('aria-label',annotation ? '画笔设置' : polygon ? '多边形设置' : '颜色选区设置');
         }
-        if(editTabs)for(const [value,control] of editTabs.buttons)control.hidden=!EDIT_MODES[item.position].includes(value);
+        if(editTabs)for(const [value,control] of editTabs.buttons)control.hidden=!editModes(item.position, marker.kind).includes(value);
         colorTools.hidden = !colorMode;
         if (!enabled || !colorMode) {
             colorPicker?.close();
@@ -1069,6 +1069,7 @@ function mountCamera(graph, root) {
                 widget.callback?.(value, app.canvas, node);
                 node.graph?.change?.();
             }, captureHistory);
+            render();
         },
     });
     panel = reference.element;
@@ -1081,11 +1082,19 @@ function mountCamera(graph, root) {
     const status = element('div', controls, null, 'cnl-edit-hint');
     status.setAttribute('role', 'status');
     const release = bindCreativeButton(run);
-    let cameraFrame, cameraResize;
+    let cameraFrame, cameraResize, previewWidget, previewURL;
 
     function render() {
         reference.update();
         const ready = available();
+        const base = ready ? nodeImage(graph, binding.base) : null;
+        const widget = graph.getNodeById(binding?.camera)?.widgets?.find(item => item.name === 'camera_preview');
+        const url = base ? api.apiURL(buildImageViewPath(base)) : null;
+        if (typeof widget?.setPreviewImage === 'function' && (widget !== previewWidget || url !== previewURL)) {
+            widget.setPreviewImage(url);
+            previewWidget = widget;
+            previewURL = url;
+        }
         const camera = root.querySelector('[data-widget-key$=":' + binding?.camera + ':camera_preview"] [id^="qwen-multiangle-widget-"]');
         if (camera !== cameraFrame) {
             cameraResize?.dispose();
@@ -1096,7 +1105,7 @@ function mountCamera(graph, root) {
             });
         }
         if (cameraResize) cameraResize.bar.hidden = !ready;
-        run.disabled = !ready || session.busy || !nodeImage(graph, binding.base);
+        run.disabled = !ready || session.busy || !base;
         status.textContent = !ready ? '转视角节点缺失或已停用。'
             : session.busy ? '正在生成视角…' : session.error;
     }

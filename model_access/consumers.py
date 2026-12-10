@@ -128,7 +128,26 @@ def _dimension(graph, node_id, stage, axis, value, literals):
     raise AccessError(f"展厅节点 {node_id} 的自定义{axis}来源无法校验。")
 
 
-def _exhibition_references(graph, stage, refs, independent):
+def _exhibition_references(graph, stage, refs, independent, direct_build):
+    if stage == "build" and direct_build:
+        builder = graph["790"]["inputs"]
+        sources = []
+        for flag, source, label in (
+            ("use_space_reference", "674", "空间参考图"),
+            ("use_element_reference", "735", "其他参考图"),
+        ):
+            enabled = builder.get(flag)
+            if type(enabled) is not bool:
+                raise AccessError(f"展厅首轮生成的{label}启用状态无效。")
+            if enabled:
+                if graph.get(source, {}).get("class_type") not in ("LoadImage", "DAELAB.AppModeLoadImage"):
+                    raise AccessError(f"展厅首轮生成的{label}必须来自对应的原图输入。")
+                sources.append(source)
+        expected = {f"model.images.image_{index}": [source, 0]
+                    for index, source in enumerate(sources, 1)}
+        if refs != expected:
+            raise AccessError("展厅首轮生成的参考图来源、顺序或启用状态不一致。")
+        return
     if stage == "build":
         expected = {"model.images.image_1": ("1061", "PreviewImage"), "model.images.image_2": ("1056", "PreviewImage")}
     elif stage == "description":
@@ -154,7 +173,7 @@ def _exhibition_references(graph, stage, refs, independent):
             raise AccessError(f"展厅参考图来源或顺序无效：{key}。")
 
 
-def authorize_image(access, graph, node_id, consumer, stage, literals, independent=False):
+def authorize_image(access, graph, node_id, consumer, stage, literals, independent=False, direct_build=False):
     inputs = graph[node_id]["inputs"]
     raw = literals.get(node_id, inputs)
     model = inputs.get("model")
@@ -183,4 +202,4 @@ def authorize_image(access, graph, node_id, consumer, stage, literals, independe
     if consumer == "exhibition":
         if stage == "build" and independent and fields["mask"] in inputs:
             raise AccessError("展厅首轮生成不接收局部修改遮罩。")
-        _exhibition_references(graph, stage, refs, independent)
+        _exhibition_references(graph, stage, refs, independent, direct_build)

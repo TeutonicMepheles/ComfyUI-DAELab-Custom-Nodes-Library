@@ -776,6 +776,12 @@ class BadgeMaterialConstraintV1:
                     if selected_mask.any():
                         shift = (candidate_lab[batch_index, ..., 0] - base_lab[batch_index, ..., 0])[selected_mask].median()
                         candidate_lab[batch_index, ..., 0] -= shift
+            if material_id == "transparent_lacquer" and color_policy == "preserve":
+                # A clear coating adds reflected light over the substrate.
+                # Keep its existing relief and pigment under the reflection.
+                gloss = (candidate_lab[..., :1] - base_lab[..., :1]).clamp(0, .24)
+                candidate_lab = torch.cat((base_lab[..., :1] + .65 * gloss,
+                                           base_lab[..., 1:] * (1 - gloss)), dim=-1)
             chroma_delta = candidate_lab[..., 1:] - base_lab[..., 1:]
             radius = torch.linalg.vector_norm(chroma_delta, dim=-1, keepdim=True).clamp_min(1e-6)
             # Metals should desaturate at bright reflections relative to their

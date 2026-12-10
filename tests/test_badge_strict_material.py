@@ -13,6 +13,23 @@ SPEC.loader.exec_module(MODULE)
 
 
 class BadgeStrictMaterialTests(unittest.TestCase):
+    def test_clear_lacquer_preserves_substrate_and_adds_only_model_highlights(self):
+        base, mask, height = self.make_square()
+        base[..., ::2, :] = .35
+        base[..., 1::2, :] = .65
+        candidate = torch.full_like(base, .20)
+        candidate[:, base.shape[1] // 2, :, :] = .95
+        output = MODULE.BadgeMaterialConstraintV1().constrain(
+            base, candidate, base, height, mask, material_id="transparent_lacquer",
+            preserve_optics=True, preserve_base_lightness=True,
+        )[0]
+        torch.testing.assert_close(output[mask <= .5], base[mask <= .5])
+        base_light = MODULE._rgb_to_oklab(base)[..., 0]
+        output_light = MODULE._rgb_to_oklab(output)[..., 0]
+        self.assertTrue(torch.all(output_light >= base_light - 1e-5))
+        self.assertGreater((output_light - base_light).max().item(), .05)
+        self.assertGreater(output[0, base.shape[1] // 2, :, 0].std().item(), .07)
+
     def test_black_metal_candidate_is_rejected_before_compositing(self):
         base, mask, height = self.make_square()
         with self.assertRaisesRegex(ValueError, '停止合成'):

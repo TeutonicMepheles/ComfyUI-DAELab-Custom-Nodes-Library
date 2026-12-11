@@ -88,3 +88,5 @@
 - SAM3 共享实现：`../_shared_sam3.py`
 - 前端：`../../web/sam3_complex_collector.js`
 - 测试：`../../tests/test_sam3_complex_collector.py`
+
+交互分割与原生工作流串行使用本实例的执行资源。运行中的分割不阻止新工作流入队；推理结束后原生工作流开始执行。最多缓存两个会话，连续空闲十分钟会主动移除缓存引用。

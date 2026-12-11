@@ -2091,7 +2091,9 @@ async function lint() {
     }
 }
 
-lint().catch(error => {
+module.exports = {openAppMode, stage, button, visible, resizeSidebar};
+
+if (require.main === module) lint().catch(error => {
     console.error('FAIL App Mode UI lint:', error);
     process.exitCode = 1;
 });

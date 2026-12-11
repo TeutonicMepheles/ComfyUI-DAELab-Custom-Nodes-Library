@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 import importlib.util
 import pathlib
 import sys
@@ -26,6 +28,32 @@ with mock.patch.dict(sys.modules, {"server": server_stub}):
 
 
 class DAELabStoryboardImportTests(unittest.TestCase):
+    def test_import_workers_do_not_block_loop_or_queue_a_third_document(self):
+        async def check():
+            release = threading.Event()
+            called = []
+            def parse(filename, payload):
+                called.append(threading.get_ident())
+                release.wait(2)
+                return {}
+            def request():
+                field = types.SimpleNamespace(name="file", filename="sample.csv", read_chunk=mock.AsyncMock(side_effect=[b"a,b", b""]))
+                reader = types.SimpleNamespace(next=mock.AsyncMock(return_value=field))
+                return types.SimpleNamespace(query={}, multipart=mock.AsyncMock(return_value=reader))
+            with mock.patch.object(module, "parse_storyboard_document", parse):
+                tasks = [asyncio.create_task(module.import_storyboard_document(request())) for _ in range(2)]
+                try:
+                    for _ in range(100):
+                        if len(called) == 2: break
+                        await asyncio.sleep(.01)
+                    self.assertEqual(len(called), 2)
+                    self.assertNotIn(threading.get_ident(), called)
+                    self.assertEqual((await module.import_storyboard_document(request())).status, 429)
+                finally:
+                    release.set()
+                    await asyncio.gather(*tasks)
+        asyncio.run(check())
+
     def test_explicit_description_beats_picture_column_and_decimal_is_not_list(self):
         self.assertEqual(module._header_map(['序号','画面','描述','备注'])['image_prompt'], 2)
         self.assertEqual(module._header_map(['段落',' 设计描述','画面参考','备注'])['image_prompt'], 1)

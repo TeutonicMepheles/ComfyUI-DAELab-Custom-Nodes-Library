@@ -166,7 +166,7 @@ def _store_resume(unique_id: str, fingerprint: str, image_urls: list[str]) -> No
     except OSError:
         with contextlib.suppress(OSError):
             os.remove(temporary_path)
-        LOGGER.warning("Could not persist DAELab storyboard resume state", exc_info=True)
+        raise
 
 
 def _delete_resume(unique_id: str) -> None:

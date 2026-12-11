@@ -326,7 +326,9 @@ function mount(graph, root, stage, marker) {
         };
     };
     const workflow = app.extensionManager?.workflow?.activeWorkflow;
-    const journal = cutout ? null : editJournal(globalThis.localStorage, [location.pathname, workflow?.path || '', graph.id || graph.serialize().id, stage, marker[stage]]);
+    // Saved copies retain their original recovery scope even when the host assigns a new graph ID.
+    if (!cutout) state.recoveryScope ??= workflow?.path || graph.id || crypto.randomUUID();
+    const journal = cutout ? null : editJournal(globalThis.localStorage, [location.pathname, state.recoveryScope, stage, marker[stage]]);
     let pending = journal?.read();
     const editReason = () => cutout ? '' : accessModelReason(editAccess, localConfig().model);
     if (!cutout) void loadModelAccess(api, marker.kind, 'edit').then(access => {
@@ -1038,7 +1040,7 @@ function mount(graph, root, stage, marker) {
             let tracking;
             if (journal) {
                 pending = {id:crypto.randomUUID(), mode,baseKey,base,outputIds,at:Date.now()};
-                journal.write(pending);
+                await journal.claim(pending);
                 tracking = {id:pending.id,received(id) {
                     pending = {...pending,id}; journal.write(pending);
                 }};

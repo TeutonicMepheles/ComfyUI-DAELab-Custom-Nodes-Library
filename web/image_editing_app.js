@@ -1,3 +1,4 @@
+import {editJournal, readWithBackoff} from './image_editing_recovery.mjs';
 import { createValueSlider } from './value_slider.mjs?v=centered-thumb';
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
@@ -140,15 +141,21 @@ async function stopQueuedPrompt(promptId) {
     await post('/interrupt', {prompt_id: promptId});
 }
 
-async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation) {
+async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation, tracking) {
     const outputIds = Array.isArray(outputId) ? outputId : [outputId];
     if (enqueueing || app.processingQueue) throw new Error('已有任务正在提交，请稍后重试。');
     const compiled = {output, workflow: graph.serialize()};
+    if (tracking) compiled.workflow = {...compiled.workflow, daelabLocalEditIntent: tracking.id};
     let receipt;
     enqueueing = true;
     try {
         receipt = await queueBadge87(app,api,getBadgeNativeQueue() || app.queuePrompt,graph,compiled);
     } finally { enqueueing = false; }
+    tracking?.received(receipt.prompt_id);
+    return waitForEdit(receipt, output, outputIds, cancellation);
+}
+
+async function waitForEdit(receipt, output, outputIds, cancellation) {
     const deadline = Date.now() + 20*60*1000;
     let stopSent = false;
     while (Date.now() < deadline) {
@@ -161,7 +168,7 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation) {
                 cancellation.onFailure(error);
             }
         }
-        const history = await json('/history/' + encodeURIComponent(receipt.prompt_id));
+        const history = await readWithBackoff(() => json('/history/' + encodeURIComponent(receipt.prompt_id)));
         const record = history[receipt.prompt_id];
         if (stopSent) {
             if (record) return outputIds.flatMap(id => (record.outputs?.[id]?.images ?? []).map(sourceRef).filter(Boolean));
@@ -179,12 +186,12 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation) {
                 .flatMap(([, value]) => (value.images ?? []).map(sourceRef).filter(Boolean))
                 .map(ref => [ref.subfolder, ref.filename].filter(Boolean).join('/'));
             const candidateNotice = savedCandidates.length ? ' 原始候选图已保存于 output/' + savedCandidates.join('；output/') + '。' : '';
-            throw new Error((failure?.exception_message || '处理失败。') + candidateNotice);
+            throw Object.assign(new Error((failure?.exception_message || '处理失败。') + candidateNotice), {terminal: true});
         }
         if (!stopSent && record?.outputs) {
             const groups = outputIds.map(id => (record.outputs[id]?.images ?? []).map(sourceRef).filter(Boolean));
             if (groups.every(group => group.length)) return groups.flat();
-            if (record.status?.completed) throw new Error('任务已结束，未保存结果。');
+            if (record.status?.completed) throw Object.assign(new Error('任务已结束，未保存结果。'), {terminal:true});
         }
         await new Promise(resolve => setTimeout(resolve,750));
     }
@@ -318,6 +325,9 @@ function mount(graph, root, stage, marker) {
             count: validGenerationCount(state.generation?.count, EXHIBITION_EDIT_MAX) ? state.generation.count : defaultBatchCount,
         };
     };
+    const workflow = app.extensionManager?.workflow?.activeWorkflow;
+    const journal = cutout ? null : editJournal(globalThis.localStorage, [location.pathname, workflow?.path || '', graph.id || graph.serialize().id, stage, marker[stage]]);
+    let pending = journal?.read();
     const editReason = () => cutout ? '' : accessModelReason(editAccess, localConfig().model);
     if (!cutout) void loadModelAccess(api, marker.kind, 'edit').then(access => {
         editAccess = access;
@@ -751,6 +761,11 @@ function mount(graph, root, stage, marker) {
         run.classList.add('cnl-edit-primary');
         run.dataset.cnlRunAction = 'start';
     }
+    const lookup = !cutout && button(panel,'查询原任务',() => recover());
+    const forget = !cutout && button(panel,'结束跟踪',() => {
+        if (!pending || session.busy || !confirm('结束跟踪不会停止原任务。确认已核对任务记录和账单？下次开始修改将重新付费。')) return;
+        journal.clear(pending.id); pending = null; session.error = ''; session.message = ''; render();
+    });
     const notice = generation?.status ?? element('p',panel,null,'cnl-edit-status');
     notice.setAttribute('role','status');
     function setReplacement(value) {
@@ -924,25 +939,57 @@ function mount(graph, root, stage, marker) {
         const referenceActive = syncColorReference();
         const viewTool = cutout ? sam?'sam':'preview' : referenceActive && tool !== 'sample' ? 'preview' : previewingMask?'mask-preview':editTool;
         editor.setView(item,viewTool,Number(size.value)/1000);
+        pending = journal?.read();
+        if (lookup) { lookup.hidden = forget.hidden = !pending || session.busy; }
         const accessError = editReason();
         const disabled = !enabled || !source ||
             (!cutout && item.edit === 'replace' && !sourceRef(item.replacement)) ||
             (item.edit === 'material' && !cutout && !materialOptions.length) || cutout && (sam ? checkpoint!==true : !schema.includes(state.model) || !modelReady);
         if (generation) {
             generation.update(localConfig(), {
-                disabled: !enabled, actionDisabled: disabled, busy: session.busy, stopping: session.cancellation?.requested, error: accessError,
+                disabled: !enabled, actionDisabled: disabled || Boolean(pending), busy: session.busy, stopping: session.cancellation?.requested, error: accessError,
                 failure: error || session.error, message: session.message || (sourceLoading ? '正在加载底图…' : ''),
             });
             return;
         }
-        run.disabled=disabled || session.busy || Boolean(accessError);
+        run.disabled=disabled || Boolean(pending) || session.busy || Boolean(accessError);
         run.textContent=session.busy?'正在处理…':cutout?'抠图':'开始修改';
         notice.textContent=error || session.error || session.message || accessError || (sourceLoading?'正在加载底图…':'');
         notice.dataset.error=String(Boolean(error || session.error || accessError));
         notice.hidden=!notice.textContent;
     }
 
+    function finishRecovered(task, images) {
+        if (!saved() || !active()) return false;
+        const records = images.map((image,i) => ({id:task.id + ':' + i, image, mode:task.mode, baseKey:task.baseKey,base:task.base,at:task.at}));
+        const ids = new Set(state.history.map(item=>item.id));
+        state.history.unshift(...records.filter(item=>!ids.has(item.id)));
+        persist();
+        journal.clear(task.id); pending = null;
+        return true;
+    }
+
+    async function recover() {
+        const task = journal?.read();
+        if (!task || session.busy || !active()) return;
+        session.busy = true; session.error = ''; session.message = '正在查询原任务…'; refreshJob();
+        try {
+            const result = await readWithBackoff(() => json('/history/' + encodeURIComponent(task.id)));
+            const known = result[task.id];
+            if (!known) {
+                session.message = '原任务尚无完成记录，请稍后查询。任务 ID：' + task.id;
+                return;
+            }
+            const images = await waitForEdit({prompt_id:task.id}, {}, task.outputIds, null);
+            if (finishRecovered(task, images)) session.message = '原任务已完成。';
+        } catch (failure) {
+            if (failure.terminal) { journal.clear(task.id); pending=null; }
+            session.error=failure.message; session.message='';
+        } finally { session.busy=false; refreshJob(); }
+    }
+
     async function submit(config) {
+        if (journal?.read()) return recover();
         if (session.busy || !active() || !available() || !source || editReason()) return;
         const base = {...state.base}, baseKey=key(), mode=state.mode, model=state.model;
         const snapshot=structuredClone(draft());
@@ -987,7 +1034,20 @@ function mount(graph, root, stage, marker) {
             }
             if(!active() || !saved()) throw new Error('工作流已切换，本次操作已取消。');
             session.message='已提交，等待结果…';refreshJob();
-            const images=await runPrompt(graph,output,cutout ? OUTPUT_ID : editOutputIds(config.count),cancellation);
+            const outputIds = cutout ? [OUTPUT_ID] : editOutputIds(config.count);
+            let tracking;
+            if (journal) {
+                pending = {id:crypto.randomUUID(), mode,baseKey,base,outputIds,at:Date.now()};
+                journal.write(pending);
+                tracking = {id:pending.id,received(id) {
+                    pending = {...pending,id}; journal.write(pending);
+                }};
+            }
+            const images=await runPrompt(graph,output,outputIds,cancellation,tracking);
+            if (journal) {
+                if (finishRecovered(pending,images)) session.message=cancellation?.requested?'已停止修改。':'处理完成。';
+                return;
+            }
             if (!v2 && !saved()) return;
             const records=images.map(image=>({id:crypto.randomUUID(), image,mode,baseKey,base,at:Date.now()}));
             if (v2) session.pendingRecords.unshift(...records);
@@ -997,7 +1057,8 @@ function mount(graph, root, stage, marker) {
             }
             session.message=cancellation?.requested ? '已停止修改。' : '处理完成。';
         } catch (failure) {
-            session.error=failure.message || String(failure);session.message='';
+            if (journal && pending && failure.terminal) { journal.clear(pending.id); pending = null; }
+            session.error=(failure.message || String(failure)) + (pending ? ' 保留原任务以供查询：'+pending.id : '');session.message='';
         } finally {
             session.cancellation = null;
             session.busy=false;
@@ -1042,6 +1103,7 @@ function mount(graph, root, stage, marker) {
         }).catch(() => { if (!disposed) onError('无法读取材质选项。'); });
     }
     session.views.add(render);
+    if (pending && !session.busy) queueMicrotask(recover);
     loadBase();
     render();
     return {

@@ -26,7 +26,7 @@ MODEL_UI_REVISIONS = {
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
     "exhibition_generation_adapter.js": "20261119-local-edit",
-    "image_editing_app.js": "20261210-silver-guide",
+    "image_editing_app.js": "20261211-edit-recovery",
 }
 
 
@@ -245,6 +245,15 @@ def _gate(server, access, web, node_classes):
     replace_nodes = server.node_replace_manager.apply_replacements
 
     def classify(data):
+        # Transport a one-shot UUID through the native frontend (which owns auth).
+        # Consume it before enqueue so saved output metadata cannot replay it.
+        extra = data.get("extra_data")
+        metadata = extra.get("extra_pnginfo") if isinstance(extra, dict) else None
+        workflow = metadata.get("workflow") if isinstance(metadata, dict) else None
+        if isinstance(workflow, dict):
+            intent = workflow.pop("daelabLocalEditIntent", None)
+            if isinstance(intent, str):
+                data.setdefault("prompt_id", intent)  # validated by the host
         current = _submission.get()
         if current is not None:
             current.before = deepcopy(_markers(data))

@@ -99,10 +99,30 @@ export function createSelectionEditor(canvas, { update, sample }) {
         brushOutline.hidden = false;
     }
 
-    function mask() {
+    const layers = new Map();
+    let frame = 0, damage;
+    function scratch(name, width, height) {
+        let layer = layers.get(name);
+        if (!layer || width !== layer.width || height !== layer.height) {
+            layer = makeCanvas(width,height); layers.set(name,layer);
+        }
+        return layer;
+    }
+    function schedule(region) {
+        if (!frame) damage = region;
+        else if (!region || !damage) damage = null;
+        else damage = [Math.min(damage[0],region[0]),Math.min(damage[1],region[1]),
+            Math.max(damage[2],region[2]),Math.max(damage[3],region[3])];
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(damage); damage = null; });
+    }
+    function clip(target, bounds) {
+        if (bounds) { target.beginPath(); target.rect(bounds[0],bounds[1],bounds[2]-bounds[0],bounds[3]-bounds[1]); target.clip(); }
+    }
+    function mask(bounds, exporting = false) {
         const { width, height } = canvas;
-        const selection = makeCanvas(width, height);
+        const selection = exporting ? makeCanvas(width,height) : scratch("mask",width,height);
         const sc = selection.getContext('2d', { willReadFrequently: true });
+        sc.save(); clip(sc,bounds); sc.clearRect(0,0,width,height);
         if (draft.maskKind === 'color') {
             const signature = JSON.stringify(draft.colors);
             if (colorSignature !== signature || !colorMask) {
@@ -121,7 +141,8 @@ export function createSelectionEditor(canvas, { update, sample }) {
                 }
                 colorMask = pixels;
             }
-            sc.putImageData(colorMask, 0, 0);
+            if (bounds) sc.putImageData(colorMask,0,0,bounds[0],bounds[1],bounds[2]-bounds[0],bounds[3]-bounds[1]);
+            else sc.putImageData(colorMask,0,0);
         } else {
             sc.fillStyle = 'white';
             for (const points of [editing?.polygon ?? draft.polygon, ...(draft.extraPolygons ?? [])]) {
@@ -137,20 +158,25 @@ export function createSelectionEditor(canvas, { update, sample }) {
             sc.globalCompositeOperation = stroke.erase === true ? 'destination-out' : 'source-over';
             drawStroke(sc, stroke, width, height, 'white');
         }
-        const pixels = sc.getImageData(0,0,width,height);
-        for (let i=3; i<pixels.data.length; i+=4) pixels.data[i] = pixels.data[i]>=128 ? 255 : 0;
-        sc.putImageData(pixels,0,0);
+        sc.restore();
+        if (exporting) {
+            const pixels = sc.getImageData(0,0,width,height);
+            for (let i=3; i<pixels.data.length; i+=4) pixels.data[i] = pixels.data[i]>=128 ? 255 : 0;
+            sc.putImageData(pixels,0,0);
+        }
         return selection;
     }
 
-    function overlay(selection, target, opacity) {
+    function overlay(selection, target, opacity, bounds) {
         const {width, height} = selection;
-        const color = makeCanvas(width, height);
+        const color = scratch("color",width,height);
         const cc = color.getContext('2d');
+        cc.save(); clip(cc,bounds); cc.clearRect(0,0,width,height);
         cc.drawImage(selection, 0, 0);
         cc.globalCompositeOperation = 'source-in';
         cc.fillStyle = MARK;
         cc.fillRect(0, 0, width, height);
+        cc.restore();
         target.save();
         target.globalAlpha = opacity;
         target.drawImage(color, 0, 0);
@@ -182,8 +208,12 @@ export function createSelectionEditor(canvas, { update, sample }) {
         }
     }
 
-    function draw() {
+    function draw(bounds) {
         if (!image || !draft) return;
+        ctx.save(); clip(ctx,bounds);
+        try { paint(bounds); } finally { ctx.restore(); }
+    }
+    function paint(bounds) {
         const { width, height } = canvas;
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(image, 0, 0);
@@ -194,12 +224,12 @@ export function createSelectionEditor(canvas, { update, sample }) {
             if (editing?.kind === 'stroke') drawStroke(ctx, editing.stroke, width, height, MARK);
             return;
         }
-        const selection = mask();
+        const selection = mask(bounds);
         if (tool === 'mask-preview') {
             previewMask(selection);
             return;
         }
-        overlay(selection, ctx, .55);
+        overlay(selection, ctx, .55, bounds);
         if (draft.maskKind === 'polygon') {
             const rect = canvas.getBoundingClientRect();
             const radius = Math.max(3, 4 * width / Math.max(rect.width, 1));
@@ -280,11 +310,15 @@ export function createSelectionEditor(canvas, { update, sample }) {
             const previous = editing.stroke.points.at(-1);
             if (Math.hypot(at[0]-previous[0],at[1]-previous[1]) < .002) return;
             editing.stroke.points.push(at);
+            const pad = Math.ceil(editing.stroke.size * Math.min(canvas.width, canvas.height) + 3);
+            schedule([Math.floor(Math.min(at[0],previous[0])*canvas.width)-pad, Math.floor(Math.min(at[1],previous[1])*canvas.height)-pad,
+                Math.ceil(Math.max(at[0],previous[0])*canvas.width)+pad, Math.ceil(Math.max(at[1],previous[1])*canvas.height)+pad]);
+            return;
         } else if (editing.kind === 'vertex') editing.polygon[editing.index] = at;
         else if (editing.kind === 'polygon') {
             editing.polygon = translatePolygon(editing.points, at[0] - editing.start[0], at[1] - editing.start[1]);
         } else editing.box.end = at;
-        draw();
+        schedule(null);
     }
 
     function end(event) {
@@ -355,7 +389,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
                 for (const line of draft.strokes.annotation) drawStroke(gc,line,width,height,MARK);
                 return {guide,width,height};
             }
-            const selection = mask();
+            const selection = mask(null,true);
             overlay(selection,gc,.70);
             const sc = selection.getContext('2d', {willReadFrequently:true});
             const data = sc.getImageData(0,0,width,height);
@@ -370,6 +404,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
             sc.putImageData(data,0,0);
             return {mask:selection, guide,width,height};
         },
-        dispose() { events.abort(); resize.disconnect(); brushOutline.remove(); loupe.dispose(); },
+        dispose() { if(frame) cancelAnimationFrame(frame); layers.clear(); events.abort(); resize.disconnect(); brushOutline.remove(); loupe.dispose(); },
     };
 }

@@ -24,7 +24,7 @@ import { executionPriceInput, generationPriceEstimator } from './generation_pric
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, requiresEditGuide, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261210-silver-guide';
-import { createSelectionEditor } from './image_editing_selection.mjs?v=mask-eraser';
+import { createSelectionEditor } from './image_editing_selection.mjs?v=dirty-brush';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 import { wrapMaterialIndex } from './material_prompt_model.mjs';
 import { catalogEntries, makeCatalogThumbnailUrl, renderThumbnailGrid, resolveCatalogId } from './thumbnail_selector.mjs';

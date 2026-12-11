@@ -67,3 +67,13 @@ The [archived legacy generator](https://github.com/TeutonicMepheles/ComfyUI-DAEL
 modifying 8.7. The local user copy was separately forked from the saved 8.7 to
 retain its inputs, output selections, palette and generation settings.
 Restart ComfyUI to register the new Python node, then load **#8.8 - Badge Workflow**.
+
+## Opaque locator transport (2026-12-11)
+
+Local region material execution now reuses the same opaque locator transport as
+refined 8.7. All six catalog materials send the source image plus a separate
+magenta-overlay locator, while gold and silver also receive an intrinsic-color
+guide. Magenta is never used as output color. The generated
+candidate is still constrained and composited with the original binary masks.
+The native alpha-mask inheritance remains available only to callers that
+explicitly select that historical transport.

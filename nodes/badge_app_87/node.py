@@ -14,7 +14,8 @@ import torch
 from PIL import Image, ImageOps
 
 from ..gpt_image2_material_prompt.node import load_materials, resolve_material
-from .prompts import build_prompt, material_details, masked_prompt, semantic_prompt, studio_prompt, material_strength_prompt, color_exception
+from .prompts import build_prompt, material_details, masked_prompt, opaque_material_prompt, semantic_prompt, studio_prompt, material_strength_prompt, color_exception
+from .material_policy import bind_region_mask_transport, material_config
 from .prompt_assembler import describe, join, render, ui_text, legacy_uploaded_reference
 from ...model_access.runtime import image_node, provider_for
 
@@ -220,8 +221,9 @@ def prepare(request):
         if int((result['mask'] > .5).sum()) < 16:
             raise ValueError(ui_text('backend.error_018'))
         if request.get('edit_mode') == 'material':
-            config = request.get('material', {})
-            result['prompt'] = masked_prompt(material_prompt(config))
+            config = material_config(request.get('material', {}))
+            material_id, _ = resolve_material(load_materials(), config.get('material_id', 'baked_enamel'))
+            result['prompt'] = opaque_material_prompt(material_id)
         elif request.get('edit_mode') != 'semantic' or not base_prompt:
             raise ValueError(ui_text('backend.error_024'))
         else:
@@ -350,9 +352,19 @@ class BadgeApp87V1:
                 index = 3 if height is not None else 2 if base is not None else 1
                 inputs[f'model.images.image_{index}'] = original
                 inputs['prompt'] = join(inputs['prompt'], original_color_prompt(index, custom=request.get('color_reference') is not None, reference_only=base is None))
-            if mask is not None:
+            if mask is not None and stage == 'local' and request.get('edit_mode') == 'material':
+                if height is not None:
+                    inputs['model.images.image_3'] = inputs.pop('model.images.image_2')
+                bind_region_mask_transport(
+                    inputs,
+                    mask,
+                    material_config(request.get('material', {})),
+                    graph=graph,
+                    name=name,
+                )
+            elif mask is not None:
                 inputs['model.mask'] = mask
-            if stage == 'local':
+            if stage == 'local' and request.get('edit_mode') != 'material':
                 inputs['prompt'] = join(inputs['prompt'], render('constraints/local_noise_convergence'))
             report.setdefault('prompt_calls', []).append({'call': name, **describe(inputs['prompt'])})
             if name == 'generate' and stage == 'local':

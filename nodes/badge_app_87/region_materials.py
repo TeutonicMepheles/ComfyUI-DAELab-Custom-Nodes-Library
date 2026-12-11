@@ -5,7 +5,7 @@ import re
 import numpy as np
 import torch
 from . import node as legacy
-from .material_policy import material_config
+from .material_policy import bind_region_mask_transport, generation_policy, material_config
 from ..badge_app_88.node import BadgeApp88V1
 
 def validate_groups(config):
@@ -86,8 +86,11 @@ def prepare(request):
         # Coverage must be derived on the final canvas, never resized independently.
         fitted_definition = definition(mask[0].numpy() > .5)
         definitions[group['id']] = fitted_definition
-        prompt = material_strength_prompt(legacy.masked_prompt(legacy.material_prompt(group)),group.get('material_strength',1))
-        prompt = legacy.join(prompt,legacy.render('constraints/region_boundary'))
+        if generation_policy(group).get('transport') == 'opaque_locator_image':
+            prompt = legacy.opaque_material_prompt(group['material_id'])
+        else:
+            prompt = material_strength_prompt(legacy.masked_prompt(legacy.material_prompt(group)),group.get('material_strength',1))
+            prompt = legacy.join(prompt,legacy.render('constraints/region_boundary'))
         if request.get('sampling_policy') == 'target_only':
             prompt = legacy.join(prompt, legacy.render('constraints/local_repair_88'))
         regions.append((mask, prompt, group))
@@ -112,21 +115,7 @@ class Badge87RegionExecutor(BadgeApp88V1):
     def bind_region_mask(self, inputs, mask, config, graph=None, name=None):
         if self.mask_transport(config) != 'opaque_locator_image':
             return super().bind_region_mask(inputs, mask, config)
-        # Keep the original surface visible to the model. Alpha-mask generation
-        # can return black holes and apply the requested appearance outside them.
-        inputs['model.images.image_2'] = mask.unsqueeze(-1).repeat(1, 1, 1, 3)
-        if config.get('color_policy') != 'material_intrinsic':
-            inputs['prompt'] = legacy.join(legacy.render('references/region_locator'), inputs['prompt'])
-            return
-        base = inputs['model.images.image_1']
-        color = legacy.load_materials()[config['material_id']]['intrinsic_color_hex']
-        if graph is None:
-            from .intrinsic_guide import Badge87IntrinsicGuide
-            inputs['model.images.image_1'] = Badge87IntrinsicGuide().prepare(base, mask, color)[0]
-        else:
-            inputs['model.images.image_1'] = graph.node('DAELAB.Badge87IntrinsicGuideV1',
-                id=f'{name}_intrinsic_guide', image=base, mask=mask, color=color).out(0)
-        inputs['prompt'] = legacy.join(legacy.render('references/intrinsic_locator'), inputs['prompt'])
+        return bind_region_mask_transport(inputs, mask, config, graph=graph, name=name)
 
 
     def mask_transport(self, config):

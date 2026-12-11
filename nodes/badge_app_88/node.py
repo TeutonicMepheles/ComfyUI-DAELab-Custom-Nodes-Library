@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from ..badge_app_87 import node as legacy
+from ..badge_app_87.material_policy import bind_region_mask_transport, generation_policy, material_config
 from ..badge_app_87.prompts import color_finish_prompt, original_color_prompt
 
 _PREVIEWS = {}
@@ -49,7 +50,7 @@ def validate_groups(config):
 def prepare(request):
     if request.get('stage') != 'local' or request.get('selection') != 'color':
         raise ValueError('Region materials require local color selection.')
-    groups = validate_groups(request.get('local_regions'))
+    groups = [material_config(group) for group in validate_groups(request.get('local_regions'))]
     # Reuse target fitting, palette handling and map/source validation unchanged.
     prepared = legacy.prepare({**request, 'edit_mode': 'semantic', 'prompt': '局部区域材质',
                                'colors': {'groups': [{'color': g['color'], 'threshold': g.get('threshold', 30)} for g in groups]}})
@@ -68,8 +69,11 @@ def prepare(request):
         mask = legacy.tensor(legacy.contain((assigned == index).astype(np.uint8) * 255, legacy.dimensions(request), True, 0))
         if int((mask > .5).sum()) < 16:
             raise ValueError(f'Region {index + 1} ({group["id"]}) is empty or below 16 pixels; adjust its color or tolerance.')
-        prompt = legacy.masked_prompt(legacy.material_prompt(group))
-        prompt += f'\n材质表现强度：{group.get("material_strength", 1)*100:.0f}%。'
+        if generation_policy(group).get('transport') == 'opaque_locator_image':
+            prompt = legacy.opaque_material_prompt(group['material_id'])
+        else:
+            prompt = legacy.masked_prompt(legacy.material_prompt(group))
+            prompt += f'\n材质表现强度：{group.get("material_strength", 1)*100:.0f}%。'
         regions.append((mask, prompt, group))
     prepared['regions'] = regions
     prepared['mask'] = torch.stack([mask for mask, _, _ in regions]).amax(dim=0)
@@ -89,10 +93,10 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
         return {}
 
     def bind_region_mask(self, inputs, mask, config, graph=None, name=None):
-        inputs['model.mask'] = mask
+        return bind_region_mask_transport(inputs, mask, config, graph=graph, name=name)
 
     def mask_transport(self, config):
-        return 'alpha_mask'
+        return 'opaque_locator_image'
 
     def finish_reference(self, prepared):
         reference = prepared.get('color_reference')

@@ -248,18 +248,64 @@ def _rgb_to_oklab(rgb):
     ), dim=-1)
 
 
-def _oklab_to_rgb(lab):
+def _oklab_to_linear(lab):
     lightness, a_value, b_value = lab.unbind(-1)
     l_root = lightness + 0.3963377774 * a_value + 0.2158037573 * b_value
     m_root = lightness - 0.1055613458 * a_value - 0.0638541728 * b_value
     s_root = lightness - 0.0894841775 * a_value - 1.2914855480 * b_value
     l_value, m_value, s_value = l_root.pow(3), m_root.pow(3), s_root.pow(3)
-    linear = torch.stack((
+    return torch.stack((
         4.0767416621 * l_value - 3.3077115913 * m_value + 0.2309699292 * s_value,
         -1.2684380046 * l_value + 2.6097574011 * m_value - 0.3413193965 * s_value,
         -0.0041960863 * l_value - 0.7034186147 * m_value + 1.7076147010 * s_value,
     ), dim=-1)
-    return _linear_to_srgb(linear).clamp(0.0, 1.0)
+
+
+def _oklab_to_rgb(lab):
+    return _linear_to_srgb(_oklab_to_linear(lab)).clamp(0.0, 1.0)
+
+
+def _fit_source_chroma_lightness(base_lab, target_lightness):
+    """Keep base a/b exactly while gamut-mapping candidate-driven lightness.
+
+    Constant-a/b lines leave the RGB gamut at bright or very dark lightness.
+    Search toward the known-valid base lightness and use the nearest in-gamut
+    point without borrowing any chroma from the candidate.
+    """
+    lightness = target_lightness.clamp(0.0, 1.0)
+    base_lightness = base_lab[..., :1]
+    a_value = base_lab[..., 1:2].expand_as(lightness)
+    b_value = base_lab[..., 2:3].expand_as(lightness)
+
+    def linear_at(value):
+        return _oklab_to_linear(torch.cat((value, a_value, b_value), dim=-1))
+
+    def in_gamut(linear):
+        return ((linear >= -1e-6) & (linear <= 1.0 + 1e-6)).all(dim=-1, keepdim=True)
+
+    target_linear = linear_at(lightness)
+    target_valid = in_gamut(target_linear)
+    brighter = lightness >= base_lightness
+
+    bright_low = base_lightness
+    bright_high = lightness
+    for _ in range(8):
+        middle = (bright_low + bright_high) * 0.5
+        valid = in_gamut(linear_at(middle))
+        bright_low = torch.where(valid, middle, bright_low)
+        bright_high = torch.where(valid, bright_high, middle)
+
+    dark_low = lightness
+    dark_high = base_lightness
+    for _ in range(8):
+        middle = (dark_low + dark_high) * 0.5
+        valid = in_gamut(linear_at(middle))
+        dark_low = torch.where(valid, dark_low, middle)
+        dark_high = torch.where(valid, middle, dark_high)
+
+    fitted = torch.where(brighter, bright_low, dark_high)
+    lightness = torch.where(target_valid, lightness, fitted)
+    return _linear_to_srgb(linear_at(lightness)).clamp(0.0, 1.0)
 
 
 def _box_blur(value, radius=8):
@@ -778,11 +824,13 @@ class BadgeMaterialConstraintV1:
                         shift = (candidate_lab[batch_index, ..., 0] - base_lab[batch_index, ..., 0])[selected_mask].median()
                         candidate_lab[batch_index, ..., 0] -= shift
             if material_id == "transparent_lacquer" and color_policy == "preserve":
-                # A clear coating adds reflected light over the substrate.
-                # Keep its existing relief and pigment under the reflection.
+                # A clear coating adds highlight energy over the original
+                # substrate; pigment itself still comes only from the base.
                 gloss = (candidate_lab[..., :1] - base_lab[..., :1]).clamp(0, .24)
-                candidate_lab = torch.cat((base_lab[..., :1] + .65 * gloss,
-                                           base_lab[..., 1:] * (1 - gloss)), dim=-1)
+                candidate_lab = torch.cat(
+                    (base_lab[..., :1] + .65 * gloss, base_lab[..., 1:]),
+                    dim=-1,
+                )
             chroma_delta = candidate_lab[..., 1:] - base_lab[..., 1:]
             radius = torch.linalg.vector_norm(chroma_delta, dim=-1, keepdim=True).clamp_min(1e-6)
             # Metals should desaturate at bright reflections relative to their
@@ -793,8 +841,11 @@ class BadgeMaterialConstraintV1:
             else:
                 highlight = ((candidate_lab[..., :1] - base_lab[..., :1] - .05) / .25).clamp(0, 1)
                 limit = .035 + .065 * highlight
-            corrected_chroma = base_lab[..., 1:] + chroma_delta * (limit / radius).clamp(max=1)
-            corrected = _oklab_to_rgb(torch.cat((candidate_lab[..., :1], corrected_chroma), dim=-1))
+            if color_policy == "material_intrinsic":
+                corrected_chroma = base_lab[..., 1:] + chroma_delta * (limit / radius).clamp(max=1)
+                corrected = _oklab_to_rgb(torch.cat((candidate_lab[..., :1], corrected_chroma), dim=-1))
+            else:
+                corrected = _fit_source_chroma_lightness(base_lab, candidate_lab[..., :1])
             output = torch.where(mask.unsqueeze(-1), corrected, base)
             # An unchanged candidate remains unchanged; do not synthesize substitute texture.
             if color_policy == "preserve":

@@ -33,12 +33,12 @@ class Badge87RegionsTests(unittest.TestCase):
         mask=torch.zeros((1,16,16));mask[:,4:12,4:12]=1
         locator=R.legacy.render('references/region_locator')
         paid_matrix_hashes={
-            'baked_enamel':'913f0e0c5c9f09d681cefbd4afdc4c8dbcc1430417ee29f6ab2da9b3dbebcac7',
-            'glitter':'ee87982d4036a94b9a2ee344c472b27bc692a462ac8c17d0dcc02d85fface7e7',
-            'rhinestone':'abd5476193f757ce0e8d0b7eda1029ce2a0722cc8b1e107a5c11c1c0e808cd0b',
-            'satin_gold':'edf8616432299fe994bfcf20b2e1be1a82a4c9b3c9badd0183a0673324a3d240',
-            'satin_silver':'90916b79260a9584ba86942d8c5d8d7f2f62dca0c866f81c8d547bc619db4e6a',
-            'transparent_lacquer':'066affe24ea329aa9059c04bfd9f6fcd43d0a8079f3fb5a50d056fd25d7e0913',
+            'baked_enamel':'6fc28b4c884bbca2c37175f51b2bb9d0e4badbddebbf4fe740d6d43ccbbb289a',
+            'glitter':'17c4bd448d7ac9f2b304671be875bbf0a7e17c10c6d280a9c6aadda15966df47',
+            'rhinestone':'5ff0cb7b7fc8fb009890848619cdc50230def1ad72fc27d711d0641ae38b9cb9',
+            'satin_gold':'dee399d00034192b7d0db40e9c79106d9cac250d737f2dd6e3c94b55904f2b02',
+            'satin_silver':'1d32c607f2f483fc2df67f8b797f1b916f07fea60ca9e2004adb55d443b6be5a',
+            'transparent_lacquer':'130d26c5b26c0e40ef3df3fd2a7953ffc892b5898e7cd254cda94701bacc25c6',
         }
         for material in ('baked_enamel','glitter','rhinestone','satin_gold','satin_silver','transparent_lacquer'):
             with self.subTest(material=material):

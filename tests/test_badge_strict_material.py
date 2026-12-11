@@ -109,10 +109,48 @@ class BadgeStrictMaterialTests(unittest.TestCase):
         self.assertGreater(float((out_lab[..., 0] - lab[..., 0])[selected].mean()), .05)
         candidate_error = torch.linalg.vector_norm((MODULE._rgb_to_oklab(candidate) - lab)[..., 1:], dim=-1)
         output_error = torch.linalg.vector_norm((out_lab - lab)[..., 1:], dim=-1)
+        self.assertLess(float(output_error[selected].mean()), 1e-5)
         self.assertLess(float(output_error[selected].mean()), float(candidate_error[selected].mean()))
         report = json.loads(result[-1])
         self.assertEqual(report['processing'], 'preserve_optics')
         self.assertEqual(report['color_policy'], 'preserve')
+
+    def test_nonmetals_never_borrow_candidate_hue_at_gamut_boundary(self):
+        base, mask, height = self.make_square()
+        base[:] = torch.tensor([.898, .435, .082])
+        base_lab = MODULE._rgb_to_oklab(base)
+        candidate_lab = base_lab.clone()
+        candidate_lab[..., 0] += torch.linspace(0, .3, base.shape[2])[None, None, :]
+        candidate_lab[..., 1] += .12
+        candidate_lab[..., 2] -= .10
+        candidate = MODULE._oklab_to_rgb(candidate_lab)
+        selected = mask > .5
+        for material in (
+            "baked_enamel",
+            "glitter",
+            "rhinestone",
+            "transparent_lacquer",
+        ):
+            with self.subTest(material=material):
+                output = MODULE.BadgeMaterialConstraintV1().constrain(
+                    base,
+                    candidate,
+                    base,
+                    height,
+                    mask,
+                    material_id=material,
+                    preserve_optics=True,
+                )[0]
+                output_lab = MODULE._rgb_to_oklab(output)
+                chroma_error = torch.linalg.vector_norm(
+                    output_lab[..., 1:] - base_lab[..., 1:], dim=-1
+                )
+                self.assertLess(float(chroma_error[selected].max()), 1e-5)
+                self.assertTrue(torch.equal(output[~selected], base[~selected]))
+                self.assertGreater(
+                    float((output_lab[..., 0] - base_lab[..., 0])[selected].max()),
+                    .01,
+                )
 
     def test_optical_edit_does_not_invent_texture_for_unchanged_candidate(self):
         base, mask, height = self.make_square()

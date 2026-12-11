@@ -1,15 +1,15 @@
 /* Shared by the native canvas and the auxiliary Vue gallery. No global theme. */
 @font-face {
   font-family:'DAELab PuHuiTi 3';font-style:normal;font-weight:400;font-display:swap;
-  src:url('./vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-55-Regular.woff2') format('woff2');
+  src:url('../prompt-optimization-shared/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-55-Regular.woff2') format('woff2');
 }
 @font-face {
   font-family:'DAELab PuHuiTi 3';font-style:normal;font-weight:500;font-display:swap;
-  src:url('./vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-65-Medium.woff2') format('woff2');
+  src:url('../prompt-optimization-shared/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-65-Medium.woff2') format('woff2');
 }
 @font-face {
   font-family:'DAELab PuHuiTi 3';font-style:normal;font-weight:600;font-display:swap;
-  src:url('./vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-75-SemiBold.woff2') format('woff2');
+  src:url('../prompt-optimization-shared/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-75-SemiBold.woff2') format('woff2');
 }
 .cnl-generation-ui {
   --dae-font-family:'DAELab PuHuiTi 3','Microsoft YaHei',sans-serif;

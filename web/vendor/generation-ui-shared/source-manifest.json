@@ -1,6 +1,6 @@
 {
   "canvasRevision": "47fdb09e2988397c6fc1d22d10b5d4c575f02552",
-  "transform": "replace-canvas-root-v1",
+  "transform": "scoped-theme-shared-font-v2",
   "files": [
     {
       "path": "creative_button.mjs",
@@ -17,8 +17,8 @@
     {
       "path": "creative_theme.css",
       "source": "web/creative_theme.css",
-      "bytes": 6075,
-      "sha256": "a85722a6a5b38c9e18c08940517f300b2d22308cc26ec09ad48e6849691982b5"
+      "bytes": 6159,
+      "sha256": "df9c7ff8aeb564424a5ae01dd9c4367fe977680f4070ecd87d17965f93aad2a7"
     },
     {
       "path": "vendor/remixicon/LICENSE",
@@ -43,24 +43,6 @@
       "source": "web/vendor/alibaba-puhuiti-3/manifest.json",
       "bytes": 543,
       "sha256": "ec0bc41b381f4686f2643a319040c9d0a53071cb09c7223b9e73a1ee8c99599a"
-    },
-    {
-      "path": "vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-55-Regular.woff2",
-      "source": "web/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-55-Regular.woff2",
-      "bytes": 5256740,
-      "sha256": "1cb8418d80b01ec08cb6f2d64b6244aaaf1bb80dc35491b66ddba16c5e24f444"
-    },
-    {
-      "path": "vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-65-Medium.woff2",
-      "source": "web/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-65-Medium.woff2",
-      "bytes": 5469328,
-      "sha256": "628a0d5be684bae0e7a8e3ad15b7c4f623fd15b3375082624f778326e343467a"
-    },
-    {
-      "path": "vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-75-SemiBold.woff2",
-      "source": "web/vendor/alibaba-puhuiti-3/AlibabaPuHuiTi-3-75-SemiBold.woff2",
-      "bytes": 5481108,
-      "sha256": "75e2ba042e1c8ad8cf3dd5bf26f25984ffeca6c4ebb86977c8f8e1abeeb2652f"
     }
   ]
 }

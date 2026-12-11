@@ -11,14 +11,12 @@ REVISION = "47fdb09e2988397c6fc1d22d10b5d4c575f02552"
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "web/vendor/generation-ui-shared"
 FONT = "vendor/alibaba-puhuiti-3"
-TRANSFORM = "replace-canvas-root-v1"
+SHARED_FONT = "../prompt-optimization-shared/" + FONT
+TRANSFORM = "scoped-theme-shared-font-v2"
 FILES = (
     "creative_button.mjs", "creative_field.mjs", "creative_theme.css",
     "vendor/remixicon/LICENSE", "vendor/remixicon/arrow-down-line.svg",
     f"{FONT}/LICENSE.txt", f"{FONT}/manifest.json",
-    f"{FONT}/AlibabaPuHuiTi-3-55-Regular.woff2",
-    f"{FONT}/AlibabaPuHuiTi-3-65-Medium.woff2",
-    f"{FONT}/AlibabaPuHuiTi-3-75-SemiBold.woff2",
 )
 
 
@@ -28,7 +26,7 @@ def source_bytes(repo, name):
     if name == "creative_theme.css":
         selector = b":is(.dae-creative,.dae-ui)"
         assert selector in data
-        data = data.replace(selector, b".cnl-generation-ui")
+        data = data.replace(selector, b".cnl-generation-ui").replace(b"./vendor/alibaba-puhuiti-3/", (SHARED_FONT + "/").encode())
     return data
 
 
@@ -61,10 +59,13 @@ def check(repo=None):
         if repo:
             assert data == source_bytes(repo, entry["path"]), entry["path"]
     for font in json.loads((OUTPUT / FONT / "manifest.json").read_bytes()):
-        assert digest((OUTPUT / FONT / font["file"]).read_bytes()) == font["sha256"]
+        assert digest((OUTPUT / SHARED_FONT / font["file"]).read_bytes()) == font["sha256"]
     theme = (OUTPUT / "creative_theme.css").read_text(encoding="utf-8")
     for path in re.findall(r"url\(['\"]?\./([^'\")]+)", theme):
         assert path in FILES, path
+    assert set(re.findall(r"url\('([.][.]/[^']+\.woff2)'\)", theme)) == {
+        SHARED_FONT + "/" + row["file"] for row in json.loads((OUTPUT / FONT / "manifest.json").read_bytes())
+    }
     assert ".dae-creative" not in theme and ".dae-ui" not in theme
     print(f"Verified {len(FILES)} shared assets from {REVISION}")
 

@@ -13,6 +13,7 @@ from .consumers import (
     authorize_badge, authorize_image, edit_marker_kind,
     exhibition_marker_valid, register_consumers,
 )
+from .edit_recovery import ChangedClaim, EditReceipts, register_receipts
 from .service import ModelAccess
 
 CATALOG = load_catalog()
@@ -26,7 +27,7 @@ MODEL_UI_REVISIONS = {
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
     "exhibition_generation_adapter.js": "20261119-local-edit",
-    "image_editing_app.js": "20261211-edit-recovery",
+    "image_editing_app.js": "20261211-host-receipts",
 }
 
 
@@ -95,6 +96,8 @@ def _markers(data):
 
 @dataclass
 class Submission:
+    owner: str | None = None
+    intent: str | None = None
     before: dict | None = None
     after: dict | None = None
     graph: dict | None = None
@@ -212,7 +215,7 @@ class PromptDenied(Exception):
         self.response = response
 
 
-def _gate(server, access, web, node_classes):
+def _gate(server, access, web, node_classes, ledger):
     from copy import deepcopy
     # ComfyUI serves assets under the installed directory name, including
     # when that directory is a junction to a differently named checkout.
@@ -232,7 +235,7 @@ def _gate(server, access, web, node_classes):
             return response
         if request.method != "POST" or request.path not in PATHS:
             return await handler(request)
-        token = _submission.set(Submission())
+        token = _submission.set(Submission(owner=server.user_manager.get_request_user_id(request)))
         try:
             return await handler(request)
         except PromptDenied as exc:
@@ -252,8 +255,10 @@ def _gate(server, access, web, node_classes):
         workflow = metadata.get("workflow") if isinstance(metadata, dict) else None
         if isinstance(workflow, dict):
             intent = workflow.pop("daelabLocalEditIntent", None)
-            if isinstance(intent, str):
-                data.setdefault("prompt_id", intent)  # validated by the host
+            current = _submission.get()
+            if isinstance(intent, str) and current is not None:
+                current.intent = intent
+                data["prompt_id"] = intent  # validated by the host
         current = _submission.get()
         if current is not None:
             current.before = deepcopy(_markers(data))
@@ -275,6 +280,11 @@ def _gate(server, access, web, node_classes):
             response = validate_submission(access, entry[2], set(entry[4]).union(intended), current)
             if response is not None:
                 raise PromptDenied(response)
+            if current.intent is not None:
+                try:
+                    ledger.dispatch(current.owner, current.intent)
+                except (ChangedClaim, ValueError) as exc:
+                    raise PromptDenied({"error": error_detail(str(exc)), "node_errors": {}}) from exc
         return put(entry)
 
     def remember_literals(graph):
@@ -306,7 +316,9 @@ def install(server, user_directory, node_classes):
 
     access = ModelAccess(CATALOG, load_environment(user_directory), node_info)
     register_consumers(access)
-    _gate(server, access, web, node_classes)
+    ledger = EditReceipts(user_directory)
+    register_receipts(server, ledger, web)
+    _gate(server, access, web, node_classes, ledger)
 
     @server.routes.get("/daelab/cnl/model-access")
     async def capability(request):

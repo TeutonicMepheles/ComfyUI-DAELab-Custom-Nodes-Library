@@ -1,17 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {editJournal, readWithBackoff} from '../web/image_editing_recovery.mjs';
-test('reload, stale callbacks and a transient query preserve one original receipt', async () => {
-    const map = new Map(), storage = {getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
-    const task={id:'original',outputIds:['90']};
-    const first=editJournal(storage,['workflow','local']);
-    await first.claim(task);
-    await assert.rejects(first.claim({id:"new"}), /已有修改任务/);
-    const next=editJournal(storage,['workflow','local']);
-    assert.deepEqual(next.read(),task);
-    assert.equal(editJournal(storage,['other','local']).read(),null);
+import {editDocument,editJournal,readWithBackoff} from '../web/image_editing_recovery.mjs';
+
+test('document owner follows a persisted path and distinguishes imported copies', () => {
+    const original={path:'workflows/A.json',instanceId:'A',isPersisted:true};
+    assert.equal(editDocument(original),editDocument({...original,instanceId:'B'}));
+    assert.notEqual(editDocument(original),editDocument({...original,path:'workflows/copy/A.json'}));
+    assert.notEqual(editDocument({...original,isPersisted:false}),editDocument({...original,isPersisted:false,instanceId:'B'}));
+});
+
+test('history retries use the same task and the host arbitrates stale actions', async () => {
+    const calls=[];
+    const api={fetchApi:async(path,options)=>{
+        calls.push(JSON.parse(options.body));
+        return {ok:false,status:409,json:async()=>({error:'已更新'})};
+    }};
+    const journal=editJournal(api,['file:workflows/A.json','local','42']);
+    await assert.rejects(journal('ack',{claimId:'original',promptId:'reply'}),/已更新/);
+    assert.equal(calls[0].claimId,'original');
     let reads=0;
-    assert.equal(await readWithBackoff(async()=>{ if(++reads===1) throw Error(); return next.read().id; },async()=>{}),'original');
-    first.clear('stale'); assert.deepEqual(next.read(),task);
-    next.clear(task.id); assert.equal(first.read(),null);
+    assert.equal(await readWithBackoff(async()=>{ if(++reads===1) throw Error(); return 'original'; },async()=>{}),'original');
 });

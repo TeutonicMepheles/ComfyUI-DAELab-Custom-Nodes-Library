@@ -117,8 +117,21 @@ async function checkSamMarkActions(editor, mode) {
     return actions;
 }
 
-async function openAppMode(page, data, localEditor = false) {
-    await page.evaluate(data => globalThis.comfyAPI.app.app.loadGraphData(data, true, true), data);
+async function openAppMode(page, data, localEditor = false, workflowPath = null) {
+    if (workflowPath) {
+        await openAppMode(page, data, localEditor);
+        await page.evaluate(async ({data, workflowPath}) => {
+            const app = globalThis.comfyAPI.app.app;
+            const store = app.extensionManager.workflow;
+            await store.syncWorkflows();
+            const workflow = store.getWorkflowByPath(workflowPath);
+            if (!workflow?.isPersisted) throw Error('Expected a saved workflow: ' + workflowPath);
+            await app.loadGraphData(data, true, true, workflow);
+        }, {data, workflowPath});
+        await page.waitForFunction(path=>globalThis.comfyAPI.app.app.extensionManager.workflow.activeWorkflow?.path===path,workflowPath);
+    } else {
+        await page.evaluate(data=>globalThis.comfyAPI.app.app.loadGraphData(data,true,true),data);
+    }
     if (localEditor) {
         // The host may assign a new graph ID after load. The local editor is keyed by its saved marker.
         await page.waitForFunction(({kind, local}) => {

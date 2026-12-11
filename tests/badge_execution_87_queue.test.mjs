@@ -35,7 +35,7 @@ test('87 restores hooks after rejected submission or workflow switch', async () 
             if (switched) this.rootGraph = {};
             try { await api.queuePrompt(0, await this.graphToPrompt()); } catch {}
         };
-        await assert.rejects(queueBadge87(app, api, native, graph, {}));
+        await assert.rejects(queueBadge87(app, api, native, graph, {}), error => Boolean(error.beforeSend) === switched);
         assert.equal(app.graphToPrompt, original);
         assert.equal(api.queuePrompt, submit);
     }

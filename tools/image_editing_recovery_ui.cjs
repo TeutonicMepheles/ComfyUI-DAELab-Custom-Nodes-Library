@@ -21,8 +21,14 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
   return route.continue();
  });
  const data=structuredClone(badge);data.id=require('node:crypto').randomUUID();
+ const workflowPath='workflows/cnl-qa/'+data.id+'.json';
+ const storeWorkflow = async data => {
+   const response = await p.request.post(host+'/api/userdata/'+encodeURIComponent(workflowPath)+'?overwrite=true', {data});
+   assert.ok(response.ok(),await response.text());
+ };
+ await storeWorkflow(data);
  await p.goto(host);await p.waitForFunction(()=>globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById,undefined,{timeout:60000});
- await openAppMode(p,data,true);await stage(p,'局部修改').click();await resizeSidebar(p,sidebar);
+ await openAppMode(p,data,true,workflowPath);await stage(p,'局部修改').click();await resizeSidebar(p,sidebar);
  const editor=p.locator('.cnl-image-editing[data-stage="local"]'),canvas=editor.locator('.cnl-edit-base-frame > canvas');
  await editor.locator('.cnl-edit-base-preview:not(.cnl-edit-replacement) input[type=file]').setInputFiles({name:id+'-base.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(()=>{const c=document.createElement('canvas');c.width=3840;c.height=2160;const ctx=c.getContext('2d');ctx.fillStyle='#678ec1';ctx.fillRect(0,0,c.width,c.height);return c.toDataURL('image/png').split(',')[1]}),'base64')});
  await visible(canvas);
@@ -38,7 +44,7 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
  await editor.getByRole('radio',{name:'中',exact:true}).click();
  const saved=await p.evaluate(()=>globalThis.comfyAPI.app.app.rootGraph.serialize());
  await p.reload();await p.waitForFunction(()=>globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById,undefined,{timeout:60000});
- await openAppMode(p,saved,true);await stage(p,'局部修改').click();await visible(option);
+ await openAppMode(p,saved,true,workflowPath);await stage(p,'局部修改').click();await visible(option);
  assert.equal(await option.getAttribute('aria-selected'),'true');await visible(canvas);
  const restored=await p.evaluate(()=>{const w=globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local;return {base:w.base,draft:w.drafts[JSON.stringify(w.base)]}});
  assert.equal(restored.draft.material,materialId);assert.ok(restored.draft.strokes.color.length);
@@ -50,11 +56,12 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
  assert.equal(g['14'].class_type,'ThresholdMask');assert.deepEqual(g['8'].inputs.edit_mask,['14',0]);
  if(materialId==='satin_silver'){assert.deepEqual(g['6'].inputs['model.images.image_2'],['3',0]);assert.equal(g['6'].inputs['model.mask'],undefined);}
  else {assert.equal(g['6'].inputs['model.images.image_2'],undefined);assert.deepEqual(g['6'].inputs['model.mask'],['14',0]);}
- await p.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('daelab.edit.pending.v1:')));
+
  for(let i=0;i<50&&!reads;i++)await p.waitForTimeout(100);assert.ok(reads);reload=true;
  const before=await p.evaluate(()=>globalThis.comfyAPI.app.app.rootGraph.serialize());
+ await storeWorkflow(before);
  await p.reload();await p.waitForFunction(()=>globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById);
- await openAppMode(p,before,true);await stage(p,'局部修改').click();
+ await openAppMode(p,before,true,workflowPath);await stage(p,'局部修改').click();
  await p.waitForFunction(taskId=>globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1?.workspaces?.local?.history?.some(x=>x.id===taskId+':0'), taskId,{timeout:23000});
  assert.deepEqual(pageErrors.filter(message=>!message.includes("getCanvas: canvas is null") || !message.includes("subgraphNavigationStore")),[]);
  const record={id,width,height,taskId,totalSubmits:body.length,reads,readsWhileDrawing,hostGraphLoadWarnings:pageErrors.length};assert.equal(body.length,1);checks.push(record);console.log(record);return p;

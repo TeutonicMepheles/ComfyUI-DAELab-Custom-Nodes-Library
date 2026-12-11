@@ -1,18 +1,17 @@
-// This journal stores task facts outside workflow undo and contains no credentials.
-export function editJournal(storage, scope, locks = globalThis.navigator?.locks) {
-    const key = 'daelab.edit.pending.v1:' + JSON.stringify(scope);
-    return {
-        read() { return JSON.parse(storage.getItem(key) || 'null'); },
-        async claim(record) {
-            const reserve = () => {
-                if (this.read()) throw new Error('已有修改任务，请先查询原任务。');
-                this.write(record);
-            };
-            if (locks) await locks.request(key, reserve);
-            else reserve();
-        },
-        write(record) { storage.setItem(key, JSON.stringify(record)); },
-        clear(id) { if (this.read()?.id === id) storage.removeItem(key); },
+export function editDocument(workflow) {
+    if (workflow?.isPersisted && workflow.path) return 'file:' + workflow.path;
+    return workflow?.instanceId ? 'draft:' + workflow.instanceId : null;
+}
+
+export function editJournal(api, scope) {
+    return async (action, data = {}) => {
+        const response = await api.fetchApi('/daelab/cnl/edit-recovery', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({action,scope,...data}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Object.assign(new Error(result.error || '无法核对原任务。'), {status:response.status});
+        return result.task;
     };
 }
 

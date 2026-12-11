@@ -1,4 +1,5 @@
 import asyncio
+from functools import wraps
 import hashlib
 import json
 import threading
@@ -47,6 +48,25 @@ def _prompt_fingerprint(prompt):
     return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+_expiry_timer = None
+
+
+def _schedule_expiry_locked():
+    global _expiry_timer
+    if _expiry_timer is not None or not _SESSION_CACHE:
+        return
+    due = min(e["last_access"] for e in _SESSION_CACHE.values()) + _SESSION_CACHE_TTL_SECONDS
+    def expire():
+        global _expiry_timer
+        with _SESSION_CACHE_LOCK:
+            _expiry_timer = None
+            _prune_session_cache()
+            _schedule_expiry_locked()
+    _expiry_timer = threading.Timer(max(.01, due - time.monotonic()), expire)
+    _expiry_timer.daemon = True
+    _expiry_timer.start()
+
+
 def _prune_session_cache(now=None):
     now = time.monotonic() if now is None else now
     with _SESSION_CACHE_LOCK:
@@ -74,6 +94,7 @@ def _store_session(session, prompt_results, unique_id=None):
     with _SESSION_CACHE_LOCK:
         _SESSION_CACHE[token] = entry
         _SESSION_CACHE.move_to_end(token)
+        _schedule_expiry_locked()
         while len(_SESSION_CACHE) > _SESSION_CACHE_MAX:
             _SESSION_CACHE.popitem(last=False)
     return token
@@ -163,6 +184,42 @@ def _prompt_queue_is_busy():
     return bool(prompt_queue and prompt_queue.get_tasks_remaining() > 0)
 
 
+class _InteractiveAdmission:
+    """Dequeued work is already visible in currently_running before get() returns."""
+    def __init__(self, queue):
+        self.queue = queue
+        self.lock = threading.Lock()
+        native_get = queue.get
+
+        @wraps(native_get)
+        def get(*args, **kwargs):
+            item = native_get(*args, **kwargs)
+            if item is not None:
+                # Do not hold the queue mutex or reject normal submissions.
+                with self.lock:
+                    pass
+            return item
+        queue.get = get
+
+    def run(self, function, *args):
+        if not self.lock.acquire(blocking=False):
+            raise _Busy()
+        try:
+            if self.queue.get_tasks_remaining():
+                raise _Busy()
+            return function(*args)
+        finally:
+            self.lock.release()
+
+
+class _Busy(Exception):
+    pass
+
+
+_queue = getattr(PromptServer.instance, "prompt_queue", None)
+_admission = _InteractiveAdmission(_queue) if callable(getattr(_queue, "get", None)) else None
+
+
 @PromptServer.instance.routes.post("/daelab/sam3-complex/segment")
 async def sam3_complex_segment(request):
     if _prompt_queue_is_busy():
@@ -174,14 +231,18 @@ async def sam3_complex_segment(request):
     try:
         body = await request.json()
         entry = _get_session(body.get("cache_token"))
+        if _admission is None:
+            raise _Busy()
         result = await asyncio.to_thread(
-            _segment_cached_prompt,
+            _admission.run, _segment_cached_prompt,
             entry,
             body.get("prompts"),
             body.get("active_prompt_id"),
             body.get("run_scope", "active"),
         )
         return web.json_response(result)
+    except _Busy:
+        return web.json_response({"error": "workflow_busy"}, status=409)
     except _CacheMissError as exc:
         return web.json_response({"error": "cache_miss", "message": str(exc)}, status=404)
     except (TypeError, ValueError, json.JSONDecodeError) as exc:

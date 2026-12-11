@@ -732,6 +732,7 @@ class BadgeMaterialConstraintV1:
         if height_value.shape[1:] != (height, width) or mask.shape[1:] != (height, width):
             raise ValueError("base, flat, height, and region mask canvases must match.")
 
+        dark_pixel_threshold = 64 / 255 if material_id in {"satin_gold", "satin_silver"} else .03
         optical_rejection = None
         if (
             preserve_optics and intrinsic_optics_fallback and deterministic_fallback
@@ -739,7 +740,7 @@ class BadgeMaterialConstraintV1:
         ):
             selected = candidate[mask]
             difference = (selected - base[mask]).abs().amax(dim=-1)
-            mostly_black = (selected.amax(dim=-1) < .03).float().mean() > .5
+            mostly_black = (selected.amax(dim=-1) < dark_pixel_threshold).float().mean() > .5
             too_weak = difference.mean() < minimum_visible_mean or torch.quantile(difference, .95) < minimum_visible_p95
             if candidate_invalid:
                 optical_rejection = "candidate_invalid"
@@ -754,7 +755,7 @@ class BadgeMaterialConstraintV1:
             if candidate_invalid:
                 raise ValueError("Optical material candidate contains invalid pixels.")
             if color_policy == 'material_intrinsic' and mask.any():
-                selected_black = (candidate.amax(dim=-1)[mask] < .03).float().mean()
+                selected_black = (candidate.amax(dim=-1)[mask] < dark_pixel_threshold).float().mean()
                 if selected_black > .5:
                     raise ValueError('金银材质生成异常：大部分选区变成黑色，已停止合成，请重新生成。')
             # Preserve broad reflections and transmission, not only high-frequency residuals.

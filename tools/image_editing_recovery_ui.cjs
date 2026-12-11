@@ -70,5 +70,3 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
  await Promise.all([instance(browser,'silver','亚银','satin_silver',1440,940,650),instance(browser,'gold','亚金','satin_gold',960,720,340)]);
  assert.notEqual(checks[0].taskId,checks[1].taskId);
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});
-
-

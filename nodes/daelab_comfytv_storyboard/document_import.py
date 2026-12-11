@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import base64
 import hashlib
@@ -18,6 +20,9 @@ routes = PromptServer.instance.routes
 
 MAX_DOCUMENT_SIZE = 20 * 1024 * 1024
 MAX_ARCHIVE_SIZE = 128 * 1024 * 1024
+_IMPORT_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cnl-document")
+_IMPORT_SLOTS = asyncio.Semaphore(2)
+MAX_PREVIEW_PIXELS = 50_000_000
 MAX_ROWS = 500
 MAX_COLUMNS = 64
 SUPPORTED_EXTENSIONS = {".docx", ".xlsx", ".xlsm", ".csv", ".tsv", ".txt", ".md", ".pdf"}
@@ -387,7 +392,14 @@ async def import_storyboard_document(request: web.Request) -> web.Response:
             return web.json_response({"error": "document is larger than 20 MB"}, status=400)
 
     try:
-        result = (preview_storyboard_document if request.query.get("preview") == "1" else parse_storyboard_document)(field.filename or "", bytes(payload))
+        parse = preview_storyboard_document if request.query.get("preview") == "1" else parse_storyboard_document
+        # Reject excess imports instead of retaining their input while waiting.
+        if _IMPORT_SLOTS.locked():
+            return web.json_response({"error": "文档导入繁忙，请稍后重试"}, status=429)
+        await _IMPORT_SLOTS.acquire()
+        work = asyncio.get_running_loop().run_in_executor(_IMPORT_POOL, parse, field.filename or "", bytes(payload))
+        work.add_done_callback(lambda _: _IMPORT_SLOTS.release())
+        result = await asyncio.shield(work)
     except StoryboardImportError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     except Exception:
@@ -409,15 +421,17 @@ def preview_storyboard_document(filename: str, payload: bytes) -> dict:
             warnings.append("文档含修订记录，预览按最终修订内容读取（保留新增、排除删除）；原文件未修改，请核对后导入")
         title = next((p.text for p in document.paragraphs if p.text.strip()), "")
         asset_by_rel = {}
-        asset_bytes = 0
+        asset_bytes = decoded_pixels = 0
         for rel_id, rel in document.part.rels.items():
             if "image" not in rel.reltype or rel.is_external:
                 continue
             try:
                 blob = rel.target_part.blob
                 with Image.open(io.BytesIO(blob)) as image:
-                    if image.width * image.height > 25_000_000:
+                    pixels = image.width * image.height
+                    if pixels > 25_000_000 or decoded_pixels + pixels > MAX_PREVIEW_PIXELS:
                         raise ValueError("image too large")
+                    decoded_pixels += pixels
                     converted = io.BytesIO()
                     image.convert("RGBA").save(converted, format="PNG")
                 data = converted.getvalue()

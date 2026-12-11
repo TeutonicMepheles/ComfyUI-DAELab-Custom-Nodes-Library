@@ -2,6 +2,8 @@ import importlib.util
 import json
 import pathlib
 import sys
+import threading
+import time
 import types
 import unittest
 
@@ -73,6 +75,44 @@ class SAM3ComplexCollectorCacheTests(unittest.TestCase):
 
     def tearDown(self):
         MODULE._run_sam3_session_prompts = self.original_run_prompts
+
+    def test_dequeued_work_waits_for_interactive_inference(self):
+        started, release, dequeued, dispatched = (threading.Event() for _ in range(4))
+        class Queue:
+            def get(self):
+                dequeued.set()
+                return "job"
+            def get_tasks_remaining(self):
+                return int(dequeued.is_set())
+        q = Queue()
+        gate = MODULE._InteractiveAdmission(q)
+        thread = threading.Thread(target=lambda: gate.run(lambda: (started.set(), release.wait(2))))
+        thread.start()
+        self.assertTrue(started.wait(1))
+        worker = threading.Thread(target=lambda: (q.get(), dispatched.set()))
+        worker.start()
+        self.assertTrue(dequeued.wait(1))
+        self.assertFalse(dispatched.is_set())
+        release.set(); thread.join(2); worker.join(2)
+        self.assertTrue(dispatched.is_set())
+        with self.assertRaises(MODULE._Busy):
+            gate.run(lambda: None)
+
+    def test_idle_cache_expires_without_a_subsequent_read(self):
+        with MODULE._SESSION_CACHE_LOCK:
+            if MODULE._expiry_timer:
+                MODULE._expiry_timer.cancel()
+                MODULE._expiry_timer = None
+        ttl = MODULE._SESSION_CACHE_TTL_SECONDS
+        try:
+            MODULE._SESSION_CACHE_TTL_SECONDS = .025
+            token = MODULE._store_session({}, {})
+            deadline = time.monotonic() + 1
+            while token in MODULE._SESSION_CACHE and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertNotIn(token, MODULE._SESSION_CACHE)
+        finally:
+            MODULE._SESSION_CACHE_TTL_SECONDS = ttl
 
     def test_prompt_fingerprint_tracks_geometry_not_label(self):
         first = prompt("one", name="First")

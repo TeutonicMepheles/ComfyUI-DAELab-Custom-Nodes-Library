@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import hashlib
 import json
@@ -31,7 +30,6 @@ SIZE_OPTIONS = (
     "2160x3840",
     "Custom",
 )
-RETRY_DELAYS = (10.0, 20.0)
 RESUME_VERSION = 1
 RESUME_TTL_SECONDS = 6 * 60 * 60
 
@@ -96,17 +94,6 @@ def validate_custom_size(size: str, width: int, height: int) -> None:
             "Custom resolution total pixels must be between 655,360 and "
             f"8,294,400, got {pixels}"
         )
-
-
-def _is_transient_error(error: Exception) -> bool:
-    message = str(error).lower()
-    return any(
-        fragment in message
-        for fragment in (
-            "api server at https://api.comfy.org is currently unreachable",
-            "unable to connect to the api server due to local network issues",
-        )
-    )
 
 
 def _resume_fingerprint(
@@ -179,7 +166,7 @@ def _store_resume(unique_id: str, fingerprint: str, image_urls: list[str]) -> No
     except OSError:
         with contextlib.suppress(OSError):
             os.remove(temporary_path)
-        LOGGER.warning("Could not persist DAELab storyboard resume state", exc_info=True)
+        raise
 
 
 def _delete_resume(unique_id: str) -> None:
@@ -371,42 +358,35 @@ class DAELabComfyTVGPTImageStoryboardStage(io.ComfyNode):
             ) % 2_147_483_648
             _emit_progress(cls, index - 1, len(shots), f"DAELab StoryBoard · shot {index}/{len(shots)}")
 
-            attempt = 0
-            while True:
-                sub_prompt_id = f"daelab-storyboard-{uuid.uuid4().hex[:8]}"
+            # Record intent before entering the provider. A transport error cannot
+            # establish whether the paid request reached the upstream service.
+            sub_prompt_id = f"daelab-storyboard-{uuid.uuid4().hex}"
+            if unique_id:
+                root = os.path.join(folder_paths.get_user_directory(), "daelab", "storyboard-pending")
+                os.makedirs(root, exist_ok=True)
+                key = hashlib.sha256(f"{unique_id}:{fingerprint}:{force_run_token}:{index}".encode()).hexdigest()
+                pending = os.path.join(root, key + ".json")
                 try:
-                    image_url = await generate_gpt_image_2(
-                        prompt=full_prompt,
-                        size=size,
-                        custom_width=width,
-                        custom_height=height,
-                        background=background,
-                        quality=quality,
-                        seed=shot_seed,
-                        image_url=shot["image_url"],
-                        auth_token=auth_token,
-                        api_key=api_key,
-                        sub_prompt_id=sub_prompt_id,
-                    )
-                    break
-                except Exception as exc:
-                    if attempt >= len(RETRY_DELAYS) or not _is_transient_error(exc):
-                        raise RuntimeError(
-                            f"DAELab GPT Image 2 storyboard failed at shot "
-                            f"{index}/{len(shots)}: {exc}"
-                        ) from exc
-                    delay = RETRY_DELAYS[attempt]
-                    attempt += 1
-                    _emit_progress(
-                        cls,
-                        index - 1,
-                        len(shots),
-                        f"DAELab StoryBoard · retry {attempt}/{len(RETRY_DELAYS)} in {int(delay)}s",
-                    )
-                    await asyncio.sleep(delay)
+                    with open(pending, "x", encoding="utf-8") as handle:
+                        json.dump({"local_task": sub_prompt_id, "shot": index}, handle)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                except FileExistsError:
+                    raise RuntimeError(f"镜头 {index} 的上次提交尚未确认。请核对任务和账单；确定要另行付费后更改强制运行标记。") from None
+            try:
+                image_url = await generate_gpt_image_2(
+                    prompt=full_prompt, size=size, custom_width=width, custom_height=height,
+                    background=background, quality=quality, seed=shot_seed, image_url=shot["image_url"],
+                    auth_token=auth_token, api_key=api_key, sub_prompt_id=sub_prompt_id,
+                )
+            except Exception as exc:
+                raise RuntimeError(f"镜头 {index}/{len(shots)} 执行失败，本地任务 {sub_prompt_id}。未重新提交：{exc}") from exc
 
             results.append(_result_row(index, shot, image_url))
             _store_resume(unique_id, fingerprint, [row["image_url"] for row in results])
+
+            if unique_id:
+                os.remove(pending)
 
         _delete_resume(unique_id)
         payload = json.dumps({"images": results}, ensure_ascii=False)

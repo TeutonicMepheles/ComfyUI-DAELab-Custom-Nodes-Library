@@ -5,6 +5,7 @@ import importlib.util
 import json
 import pathlib
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -93,6 +94,16 @@ class DAELabStoryboardTests(unittest.TestCase):
             module.storyboard_image_rows(json.dumps({"shots": [{
                 "prompt": "画面", "image_url": "C:/outside.png",
             }]}))
+
+    def test_uncertain_paid_shot_is_not_repeated_after_rerun(self):
+        module.DAELabComfyTVGPTImageStoryboardStage.hidden = types.SimpleNamespace(unique_id="a", auth_token_comfy_org="token")
+        data = json.dumps({"shots": [{"prompt": "one"}]})
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(module.folder_paths, "get_user_directory", return_value=directory, create=True), mock.patch.object(module.folder_paths, "get_temp_directory", return_value=directory), mock.patch.object(module, "generate_gpt_image_2", new_callable=mock.AsyncMock) as create:
+            create.side_effect = RuntimeError("Unable to connect to the API server due to local network issues")
+            for message in ["未重新提交", "尚未确认"]:
+                with self.assertRaisesRegex(RuntimeError, message):
+                    asyncio.run(module.DAELabComfyTVGPTImageStoryboardStage.execute(storyboard_data=data))
+            self.assertEqual(create.await_count, 1)
 
     def test_execute_generates_one_image_per_shot_and_forwards_reference(self):
         calls = []

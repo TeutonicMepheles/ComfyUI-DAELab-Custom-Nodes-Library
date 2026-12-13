@@ -22,6 +22,11 @@ class Badge87RegionsTests(unittest.TestCase):
             self.assertTrue(torch.equal(inputs['model.images.image_2'][mask==0],base[mask==0]))
             self.assertFalse(torch.equal(inputs['model.images.image_2'][mask>.5],base[mask>.5]))
             self.assertFalse(R.Badge87RegionExecutor().constraint_options(config)['preserve_base_lightness'])
+            self.assertTrue(R.Badge87RegionExecutor().constraint_options(config)['source_hue_optics'])
+            self.assertNotIn('source_hue_optics', M.BadgeApp88V1().constraint_options(config))
+        for metal in ('satin_gold', 'satin_silver'):
+            options=R.Badge87RegionExecutor().constraint_options({'material_id':metal})
+            self.assertNotIn('source_hue_optics', options)
         from badge88_test_package.nodes.badge_app_87.material_policy import generation_policy
         policy=generation_policy({'material_id':'glitter'})['validation']
         self.assertTrue(policy['enforce_visibility'])

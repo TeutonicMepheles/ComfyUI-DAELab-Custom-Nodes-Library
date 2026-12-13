@@ -267,6 +267,9 @@ class BadgeApp87V1:
 
     def execute(self, request_json):
         request = json.loads(request_json)
+        if request.get('stage') == 'local' and request.get('edit_mode') == 'material' and request.get('panel_mask_v1'):
+            from .region_materials import Badge87RegionExecutor
+            return Badge87RegionExecutor().execute_panel_mask(request)
         if request.get('edit_mode') == 'region_materials' or (request.get('interaction_revision') == 2 and request.get('stage') == 'local' and request.get('edit_mode') == 'material' and request.get('workflow_version') != '8.8'):
             from .region_materials import Badge87RegionExecutor
             request.setdefault('workflow_version','8.7')

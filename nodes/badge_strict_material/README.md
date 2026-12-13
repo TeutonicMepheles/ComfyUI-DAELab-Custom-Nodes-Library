@@ -20,3 +20,16 @@ Visible channels use stable expansion IDs (`gpt_<region>` and `constraint_<regio
 Each region serializes `material_strength` in the range `0.25..1.50`. `1.00` is the catalog-recommended intensity; glitter and rhinestone use stronger frequency profiles than lacquer or enamel while sharing the same color, height, and boundary gates.
 
 The `#8.6` PP branch deliberately uses no GPT-generated segmentation. Its single local-edit mask comes from `DAELabMultiColorMaskV1` operating on the normalized original flat artwork, and its prompt is exposed directly in App Mode. Studio generation is downstream-only, explicitly targets a pure white seamless background, and is never reused as the local-edit coordinate master.
+
+## Badge 8.7 local surface edits
+
+The 8.7 region executor enables `source_hue_optics` for nonmetal edits.
+Exposure uses only samples inside the selected mask. Reflections keep model
+lightness variation and the source hue, reducing chroma when needed to fit RGB.
+With `material_crop_xywh`, the constraint first aligns the candidate to protected
+surroundings. Enamel smooths substrate grain, strengthens existing local highlights
+and the lit inner bevel on darker fills, and tapers the adjustment on pale fills. Glitter on ivory preserves individual flakes while limiting
+broad dark patches. Clear lacquer adds reflections and inner contact shadows. Gold and
+silver transfer trusted metal samples and retain relief from the source. This
+is an image-space approximation. Callers without either input retain their
+existing processing. See [the local executor](../badge_app_87/README.md).

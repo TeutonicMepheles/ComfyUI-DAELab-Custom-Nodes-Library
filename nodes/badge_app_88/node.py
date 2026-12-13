@@ -115,6 +115,20 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
         return graph.node('BadgeDeterministicComposite', id=f'composite_{key}',
                           previous_master=current, edit_candidate=candidate, edit_mask=mask).out(0)
 
+    def finish_region(self, graph, key, request, config, prepared, current, candidate, mask):
+        raw_candidate = candidate
+        material_id, material = legacy.resolve_material(legacy.load_materials(), config['material_id'])
+        candidate = graph.node('BadgeMaterialConstraintV1', id=f'constraint_{key}',
+            base_image=current, candidate_image=candidate, flat_image=prepared['base'],
+            height_map=torch.zeros_like(prepared['support']), region_mask=mask,
+            color_policy=config.get('color_policy', 'preserve'), intrinsic_color_hex=material.get('intrinsic_color_hex', '#808080'),
+            mean_chroma_limit=.02, p95_chroma_limit=.05, median_low_frequency_lightness_limit=.03,
+            high_frequency_strength=1., material_id=material_id, material_strength=config.get('material_strength', 1),
+            mid_frequency_strength=1., minimum_visible_mean=0., minimum_visible_p95=0.,
+            pattern_seed=config.get('reroll_revision', 0), deterministic_fallback=True, preserve_optics=True, **self.constraint_options(config)).out(0)
+        composite = self.composite_region(graph,key,prepared,current,candidate,mask,config)
+        return self.inspect_region(graph,key,request,config,current,raw_candidate,candidate,composite,mask)
+
     def execute(self, request_json):
         request = json.loads(request_json)
         if request.get('workflow_version') != self.workflow_version:
@@ -179,6 +193,10 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
                       'model.quality': request.get('quality', 'low'), 'n': 1,
                       'seed': (int(request.get('seed', 0)) + seed_offset) % 2147483647,
                       'model.images.image_1': base}
+            if self.workflow_version == '8.7' and config and config.get('crop_material'):
+                from ..badge_app_87 import material_crop
+                return material_crop.generate(graph, name, inputs, mask, config['material_id'], report,
+                                              locator=config['crop_locator'], diagnostics=config['crop_diagnostics'])
             if mask is not None:
                 self.bind_region_mask(inputs, mask, config or {}, graph=graph, name=name)
             if palette is not None:
@@ -197,18 +215,7 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
             for index, (mask, prompt, config) in enumerate(prepared['regions']):
                 key = f'{variant}_{config["id"]}'
                 candidate = generate(f'material_{key}', prompt, current, variant*1000 + index + 1 + config.get('reroll_revision', 0), mask=mask, config=config)
-                raw_candidate = candidate
-                material_id, material = legacy.resolve_material(legacy.load_materials(), config['material_id'])
-                candidate = graph.node('BadgeMaterialConstraintV1', id=f'constraint_{key}',
-                    base_image=current, candidate_image=candidate, flat_image=prepared['base'],
-                    height_map=torch.zeros_like(prepared['support']), region_mask=mask,
-                    color_policy=config.get('color_policy', 'preserve'), intrinsic_color_hex=material.get('intrinsic_color_hex', '#808080'),
-                    mean_chroma_limit=.02, p95_chroma_limit=.05, median_low_frequency_lightness_limit=.03,
-                    high_frequency_strength=1., material_id=material_id, material_strength=config.get('material_strength', 1),
-                    mid_frequency_strength=1., minimum_visible_mean=0., minimum_visible_p95=0.,
-                    pattern_seed=config.get('reroll_revision', 0), deterministic_fallback=True, preserve_optics=True, **self.constraint_options(config)).out(0)
-                composite = self.composite_region(graph,key,prepared,current,candidate,mask,config)
-                current = self.inspect_region(graph,key,request,config,current,raw_candidate,candidate,composite,mask)
+                current = self.finish_region(graph, key, request, config, prepared, current, candidate, mask)
             if reference is not None:
                 exceptions = '；'.join(f'已应用的{legacy.load_materials()[g["material_id"]].get("label", g["material_id"])}材质保留其材质本色' for _, _, g in prepared['regions'] if g.get('color_policy') == 'material_intrinsic')
                 finish = color_finish_prompt(local=True, exceptions=exceptions)

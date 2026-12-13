@@ -1,0 +1,1 @@
+Use image 3 for glitter size, density and sparkle only. Embed fine reflective particles in a continuous thin layer. Keep each original fill color and gradient of image 1 visible between distinct bright pinpoints with irregular spacing and intensity.

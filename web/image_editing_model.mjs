@@ -146,6 +146,24 @@ export function semanticMaterialProfile(text, materialCatalog = null) {
     return null;
 }
 
+export function usesBadgeMaterialCrop(draft, kind, profile, quality, materialCatalog = null) {
+    return kind === 'badge' && draft.position === 'mask' && draft.edit === 'material' &&
+        profile?.provider === 'gpt-image-2.5-sunburst' &&
+        ['low', 'medium', 'high'].includes(quality ?? profile.parameters.quality?.default) &&
+        Boolean(badgeEditMaterial(draft, materialCatalog));
+}
+
+export function editReferenceCount(draft, kind, profile, quality, materialCatalog) {
+    if (draft.edit === 'replace' || usesBadgeMaterialCrop(draft, kind, profile, quality, materialCatalog)) return 3;
+    return requiresEditGuide(draft, kind, materialCatalog) ? 2 : 1;
+}
+
+export function isSavedEditCandidate(output, id) {
+    if (output[id]?.inputs.filename_prefix?.startsWith('DAELab/LocalEditCandidates/')) return true;
+    // Expanded outputs are named <parent>.<call>.<iteration>.raw_panel.
+    return id.endsWith('.raw_panel') && output[id.split('.')[0]]?.class_type === 'DAELAB.BadgeApp87V1';
+}
+
 export function requiresEditGuide(draft, kind, materialCatalog = null) {
     return draft.position === 'annotation' || draft.edit === 'replace' ||
         (kind === 'badge' && draft.position === 'mask' && badgeEditMaterial(draft, materialCatalog)?.id === 'satin_silver');
@@ -204,6 +222,24 @@ export function compileEdit({ base, draft, materialCatalog = null, kind = '', wi
     const maskRef = loadedMask ? addNode(output, '14', 'ThresholdMask', { mask: loadedMask, value: 0.5 }) : null;
     const badgeMasked = kind === 'badge' && hasMask;
     const badgeMaterial = kind === 'badge' ? badgeEditMaterial(draft, materialCatalog) : null;
+    if (usesBadgeMaterialCrop(draft, kind, profile, quality, materialCatalog)) {
+        const materialQuality = quality ?? profile.parameters.quality.default;
+        // The panel's binary upload is authoritative. Its geometry is never inferred from source colors.
+        const local = {};
+        for (const [index, outputId] of editOutputIds(count).entries()) {
+            const request = {
+                stage: 'local', edit_mode: 'material', apply: true, count: 1,
+                image: sourceRef(base), panel_mask_v1: sourceRef(mask), material_id: badgeMaterial.id,
+                model: profile.provider, quality: materialQuality, additional_text: details,
+                seed: (seed + index) & 0x7fffffff,
+            };
+            const result = addNode(local, index ? '6_' + index : '6', 'DAELAB.BadgeApp87V1', {
+                request_json: JSON.stringify(request),
+            });
+            addNode(local, outputId, 'SaveImage', { images: result, filename_prefix: 'DAELab/LocalEdit' });
+        }
+        return local;
+    }
     const guidedSilver = badgeMasked && badgeMaterial?.id === 'satin_silver' && Boolean(sourceRef(guide));
     if (!hasMask || edit === 'replace' || guidedSilver) {
         references[reference(2)] = addNode(output, '3', 'LoadImage', { image: imageWidgetValue(guide) });

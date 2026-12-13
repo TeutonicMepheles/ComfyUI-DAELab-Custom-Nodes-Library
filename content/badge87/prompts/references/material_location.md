@@ -1,0 +1,1 @@
+The selected fill is predominantly {{tone}} (representative source color {{color}}). Its outer bounds span {{left}}% to {{right}}% from the left and {{top}}% to {{bottom}}% from the top. Follow its actual irregular contours, leaving holes and intervening lines intact.

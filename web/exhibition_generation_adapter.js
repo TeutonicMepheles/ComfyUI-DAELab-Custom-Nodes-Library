@@ -773,6 +773,7 @@ app.registerExtension({
             scheduled = requestAnimationFrame(() => { scheduled = undefined; sync(); });
         }
         globalThis.addEventListener('daelab:app-mode-synced', schedule);
+        globalThis.addEventListener('daelab:exhibition-build-visibility-changed', schedule);
         // Some native widgets mutate their values without a graph event.
         setInterval(schedule, 250);
         schedule();

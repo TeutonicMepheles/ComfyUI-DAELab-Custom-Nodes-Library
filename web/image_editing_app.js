@@ -1229,7 +1229,15 @@ app.registerExtension({
                         tab.id = root.id + '-' + value;
                         tab.setAttribute('aria-controls', root.id);
                     }
-                    tab.onclick=()=>{visited.set(owner,value);sync();};
+                    tab.onclick=()=>{
+                        const wasBuild = selected === 'build';
+                        visited.set(owner,value);
+                        sync();
+                        // Changing the stage attribute alone does not wake the native inspector observer.
+                        if (wasBuild !== (selected === 'build')) {
+                            globalThis.dispatchEvent(new CustomEvent('daelab:exhibition-build-visibility-changed'));
+                        }
+                    };
                 }
                 tabs.onkeydown=event=>{
                     const active=[...tabs.children].indexOf(document.activeElement);

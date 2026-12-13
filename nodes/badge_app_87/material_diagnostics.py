@@ -33,15 +33,16 @@ class Badge87MaterialDiagnostics:
     def INPUT_TYPES(cls):
         return {'required': {**{key: ('IMAGE',) for key in ('base','raw','corrected','composite')},
                              'mask': ('MASK',), 'policy_json': ('STRING', {'default':'{}'}),
-                             'save_stages': ('BOOLEAN', {'default':False})}}
+                             'save_stages': ('BOOLEAN', {'default':False})},
+                'optional': {'model_original': ('IMAGE',)}}
 
-    def inspect(self, base, raw, corrected, composite, mask, policy_json='{}', save_stages=False):
+    def inspect(self, base, raw, corrected, composite, mask, policy_json='{}', save_stages=False, model_original=None):
         policy = json.loads(policy_json)
         from ..badge_strict_material.node import _image_float, _resize_image, _broadcast
         raw_shape = list(raw.shape)
         if not torch.isfinite(raw).all():
             raise ValueError('Invalid local material raw image.')
-        original_raw = raw.detach().cpu().numpy()
+        original_raw = (raw if model_original is None else model_original).detach().cpu().numpy()
         alpha = raw[...,3:4] if raw.shape[-1] == 4 else torch.ones_like(raw[...,:1])
         alpha = _broadcast(alpha,base.shape[0],'raw alpha')
         if alpha.shape[1:3] != base.shape[1:3]:
@@ -79,6 +80,8 @@ class Badge87MaterialDiagnostics:
             records.append(dict(stages=stages, checks=checks, visibility_passed=all(checks.values()),
                                 material_appearance='requires_visual_review'))
         report = dict(material_id=policy.get('material_id'), raw_shape=raw_shape, samples=records)
+        if model_original is not None:
+            report['model_original_shape'] = list(model_original.shape)
         if save_stages:
             import folder_paths
             root = Path(folder_paths.get_output_directory())/'Badge87'/'diagnostics'/uuid.uuid4().hex

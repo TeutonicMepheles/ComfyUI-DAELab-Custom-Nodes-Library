@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, editModes, ensurePolygon, mergeResultImages, requiresEditGuide, semanticMaterialProfile, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
+import { compileCutout, compileEdit, DEFAULT_POLYGON, defaultDraft, editModes, ensurePolygon, mergeResultImages, requiresEditGuide, usesBadgeMaterialCrop, editReferenceCount, isSavedEditCandidate, semanticMaterialProfile, setPosition, sourceRef, OUTPUT_ID } from '../web/image_editing_model.mjs';
 import { saveExhibitionResult, selectExhibitionPromptOutput } from '../web/exhibition_generation_model.mjs';
 
 const base = { filename:'base.png', subfolder:'fixture', type:'input' };
@@ -38,6 +38,41 @@ const profile = {
     },
 };
 const graph = draft => compileEdit({base,mask,guide,...dimensions,draft,profile,seed:1});
+
+test('Sunburst masked badge materials preserve the panel mask, count, seed and additional instructions', () => {
+    const sunburst = { ...profile, provider: 'gpt-image-2.5-sunburst' };
+    const draft = { ...defaultDraft(), edit: 'material', material: 'rhinestone' };
+    const common = { base, mask, guide, ...dimensions, draft, profile: sunburst, seed: 43, kind: 'badge' };
+    for (const material of ['baked_enamel', 'rhinestone', 'glitter', 'transparent_lacquer', 'satin_gold', 'satin_silver']) {
+        const graph = compileEdit({ ...common, draft: { ...draft, material }, count: 3, additionalText: '保留细边' });
+        assert.equal(editReferenceCount({ ...draft, material }, 'badge', sunburst, 'medium'), 3);
+        assert.equal(isSavedEditCandidate(graph, '6.0.0.raw_panel'), true);
+        assert.equal(isSavedEditCandidate(graph, '6.0.0.diagnostics_panel'), false);
+        for (let i = 0; i < 3; i++) {
+            const id = i ? '6_' + i : '6';
+            assert.equal(graph[id].class_type, 'DAELAB.BadgeApp87V1');
+            const request = JSON.parse(graph[id].inputs.request_json);
+            assert.deepEqual(request.image, base);
+            assert.deepEqual(request.panel_mask_v1, mask);
+            assert.equal(request.material_id, material);
+            assert.equal(request.additional_text, '保留细边');
+            assert.equal(request.count, 1);
+            assert.equal(request.quality, 'medium');
+            assert.equal(request.seed, 43 + i);
+            assert.deepEqual(graph[90 + i].inputs.images, [id, 0]);
+        }
+    }
+    for (const edit of [
+        { ...draft, position: 'annotation' },
+        { ...draft, edit: 'replace', replacement },
+        { ...draft, edit: 'semantic', text: '转为亚银' },
+    ]) assert.equal(compileEdit({ ...common, draft: edit })['6'].class_type, 'OpenAIGPTImageNodeV2');
+    assert.equal(usesBadgeMaterialCrop(draft, 'badge', sunburst, 'max'), false);
+    assert.equal(usesBadgeMaterialCrop(draft, 'exhibition', sunburst, 'medium'), false);
+    assert.equal(editReferenceCount(draft, 'badge', profile, 'medium'), 1);
+    assert.equal(editReferenceCount({ ...draft, material: 'satin_silver' }, 'badge', profile, 'medium'), 2);
+    assert.throws(() => compileEdit({ ...common, mask: null }), /图片引用无效/);
+});
 
 test('empty and collapsed polygons initialize without replacing a usable outline', () => {
     for (const polygon of [null, [], [[.5,.5],[.5,.5],[.5,.5]], [[.1,.1],[.2,.2],[.3,.3]]]) {

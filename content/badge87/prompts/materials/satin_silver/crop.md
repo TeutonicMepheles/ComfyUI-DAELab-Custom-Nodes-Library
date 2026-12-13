@@ -1,0 +1,1 @@
+Replace the selected fill with satin silver metal. Match image 3 for neutral silvery color, subdued directional micrograin, broad soft reflections and low sheen. Retain pale silver midtones in shaded areas.

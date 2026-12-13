@@ -152,10 +152,10 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation, trac
         receipt = await queueBadge87(app,api,getBadgeNativeQueue() || app.queuePrompt,graph,compiled);
     } finally { enqueueing = false; }
     if (tracking) await tracking.received(receipt.prompt_id);
-    return waitForEdit(receipt, output, outputIds, cancellation);
+    return waitForEdit(receipt, output, outputIds, cancellation, tracking);
 }
 
-async function waitForEdit(receipt, output, outputIds, cancellation) {
+async function waitForEdit(receipt, output, outputIds, cancellation, tracking) {
     const deadline = Date.now() + 20*60*1000;
     let stopSent = false;
     while (Date.now() < deadline) {
@@ -168,7 +168,10 @@ async function waitForEdit(receipt, output, outputIds, cancellation) {
                 cancellation.onFailure(error);
             }
         }
-        const history = await readWithBackoff(() => json('/history/' + encodeURIComponent(receipt.prompt_id)));
+        // A tracked edit can resume from its receipt when its panel is reopened.
+        const history = await readWithBackoff(() => tracking && !tracking.current()
+            ? null : json('/history/' + encodeURIComponent(receipt.prompt_id)));
+        if (tracking && (!history || !tracking.current())) return null;
         const record = history[receipt.prompt_id];
         if (stopSent && !record) {
             const queue = await json('/queue');
@@ -323,28 +326,59 @@ function mount(graph, root, stage, marker) {
     };
     const currentDocument = () => editDocument(app.extensionManager?.workflow?.activeWorkflow);
     const journalFor = document => editJournal(api, [document, stage, String(marker[stage])]);
-    let pending = null, journalDocument, refreshing;
+    let pending = null, journalDocument, refreshing = false, recoveryTimer, recoveryError = '';
+    const recoveryBlocked = () => !cutout && (Boolean(pending) || Boolean(recoveryError) || !journalDocument || journalDocument !== currentDocument());
     function needsRecovery(task) {
         return task && !(task.phase === 'complete' && state.history.some(record => record.id === task.id + ':0'));
     }
-    async function readCurrent() {
-        const document = currentDocument();
-        if (!document) throw new Error('当前工作流标识不可用。');
-        journalDocument = document;
-        const task = await journalFor(document)('read');
-        if (!active() || document !== currentDocument()) return null;
-        journalDocument = document;
-        pending = needsRecovery(task) ? task : null;
-        return pending;
+    function scheduleRecovery(delay = 2000) {
+        clearTimeout(recoveryTimer);
+        if (!cutout && active()) recoveryTimer = setTimeout(syncCurrent, delay);
     }
     async function syncCurrent() {
-        if (cutout || refreshing || disposed) return;
+        if (cutout || refreshing || !active()) return;
+        // A remounted panel can share an in-flight submission with its previous view.
+        if (session.busy) return scheduleRecovery();
+        clearTimeout(recoveryTimer);
         refreshing = true;
+        const document = currentDocument();
+        const current = () => active() && saved() && document === currentDocument();
         try {
-            const task = await readCurrent();
-            if (task && !session.busy) await recover(task);
-        } catch (failure) { session.error = failure.message; }
-        finally { refreshing = false; if (!disposed) render(); }
+            if (!document) throw new Error('当前工作流标识不可用。');
+            const journal = journalFor(document);
+            const task = await journal('read');
+            if (!current()) return;
+            if (task !== null && (!task?.id || !task.promptId)) throw new Error('修改记录不完整，正在重试。');
+            journalDocument = document;
+            recoveryError = '';
+            pending = needsRecovery(task) ? task : null;
+            if (!pending) return;
+            const history = await json('/history/' + encodeURIComponent(task.promptId));
+            if (!current()) return;
+            const record = history[task.promptId];
+            const groups = task.outputIds.map(id => (record?.outputs?.[id]?.images ?? []).map(sourceRef).filter(Boolean));
+            if (groups.length && groups.every(group => group.length)) {
+                if (await finishRecovered(document,task,groups.flat())) {
+                    session.error = '';
+                    session.message = '处理完成。';
+                }
+                return;
+            }
+            // Only the host can distinguish a missing history entry from a queued job.
+            const remaining = await journal('reconcile', {claimId:task.id});
+            if (!current()) return;
+            if (remaining !== null && remaining?.id !== task.id) throw new Error('修改记录已变化，正在重试。');
+            pending = remaining;
+        } catch (failure) {
+            if (current()) recoveryError = failure.message || '暂时无法核对修改状态。';
+        } finally {
+            refreshing = false;
+            if (active()) {
+                if (document !== currentDocument()) scheduleRecovery(0);
+                else if (pending || recoveryError) scheduleRecovery(recoveryError ? 5000 : 2000);
+                render();
+            }
+        }
     }
     const editReason = () => cutout ? '' : accessModelReason(editAccess, localConfig().model);
     if (!cutout) void loadModelAccess(api, marker.kind, 'edit').then(access => {
@@ -779,16 +813,6 @@ function mount(graph, root, stage, marker) {
         run.classList.add('cnl-edit-primary');
         run.dataset.cnlRunAction = 'start';
     }
-    const lookup = !cutout && button(panel,'查询原任务',() => recover());
-    const forget = !cutout && button(panel,'结束跟踪',async () => {
-        if (!pending || session.busy || !confirm('结束跟踪不会停止原任务。确认已核对任务记录和账单？下次开始修改将重新付费。')) return;
-        const document = currentDocument(), task = pending;
-        try {
-            await journalFor(document)('forget', {claimId:task.id});
-            if (document === currentDocument()) { pending = null; session.error=''; session.message=''; }
-        } catch (failure) { session.error = failure.message; }
-        await syncCurrent();
-    });
     const notice = generation?.status ?? element('p',panel,null,'cnl-edit-status');
     notice.setAttribute('role','status');
     function setReplacement(value) {
@@ -962,20 +986,25 @@ function mount(graph, root, stage, marker) {
         const referenceActive = syncColorReference();
         const viewTool = cutout ? sam?'sam':'preview' : referenceActive && tool !== 'sample' ? 'preview' : previewingMask?'mask-preview':editTool;
         editor.setView(item,viewTool,Number(size.value)/1000);
-        if (!cutout && journalDocument && journalDocument !== currentDocument()) { pending = null; queueMicrotask(syncCurrent); }
-        if (lookup) { lookup.hidden = forget.hidden = !pending || session.busy; }
+        if (!cutout && journalDocument && journalDocument !== currentDocument()) {
+            journalDocument = undefined;
+            pending = null;
+            recoveryError = '';
+            queueMicrotask(syncCurrent);
+        }
         const accessError = editReason();
         const disabled = !enabled || !source ||
             (!cutout && item.edit === 'replace' && !sourceRef(item.replacement)) ||
             (item.edit === 'material' && !cutout && !materialOptions.length) || cutout && (sam ? checkpoint!==true : !schema.includes(state.model) || !modelReady);
         if (generation) {
             generation.update(localConfig(), {
-                disabled: !enabled, actionDisabled: disabled || Boolean(pending), busy: session.busy, stopping: session.cancellation?.requested, error: accessError,
-                failure: error || session.error, message: session.message || (sourceLoading ? '正在加载底图…' : ''),
+                disabled: !enabled, actionDisabled: disabled || recoveryBlocked(), busy: session.busy, stopping: session.cancellation?.requested, error: accessError,
+                failure: error || session.error || recoveryError,
+                message: pending && !session.busy ? '正在等待修改结果…' : session.message || (sourceLoading ? '正在加载底图…' : ''),
             });
             return;
         }
-        run.disabled=disabled || Boolean(pending) || session.busy || Boolean(accessError);
+        run.disabled=disabled || recoveryBlocked() || session.busy || Boolean(accessError);
         run.textContent=session.busy?'正在处理…':cutout?'抠图':'开始修改';
         notice.textContent=error || session.error || session.message || accessError || (sourceLoading?'正在加载底图…':'');
         notice.dataset.error=String(Boolean(error || session.error || accessError));
@@ -994,27 +1023,8 @@ function mount(graph, root, stage, marker) {
         return true;
     }
 
-    async function recover(existing) {
-        if (session.busy || !active()) return;
-        const document = currentDocument();
-        session.busy = true; session.error = ''; session.message = '正在查询原任务…'; refreshJob();
-        try {
-            const task = existing || await readCurrent();
-            if (!task || currentDocument() !== document) {session.message=''; return;}
-            const result = await readWithBackoff(() => json('/history/' + encodeURIComponent(task.promptId)));
-            if (!result[task.promptId]) {
-                session.message = '原任务尚无完成记录，请稍后查询。任务 ID：' + task.promptId;
-                return;
-            }
-            const images = await waitForEdit({prompt_id:task.promptId}, {}, task.outputIds, null);
-            if (await finishRecovered(document,task,images)) session.message = '原任务已完成。';
-        } catch (failure) {
-            session.error=failure.message; session.message='';
-        } finally { session.busy=false; refreshJob(); }
-    }
-
     async function submit(config) {
-        if (pending) return recover();
+        if (!cutout && (refreshing || recoveryBlocked())) return;
         if (session.busy || !active() || !available() || !source || editReason()) return;
         const document = currentDocument();
         let claimed;
@@ -1071,11 +1081,16 @@ function mount(graph, root, stage, marker) {
                 claimed = await journalFor(document)('claim', {claimId:request.id,task:request});
                 if (!active() || !saved() || document !== currentDocument()) throw Object.assign(new Error('工作流已切换。'), {beforeSend:true});
                 pending = claimed;
-                tracking = {id:claimed.id, received:promptId => journalFor(document)('ack',{claimId:claimed.id,promptId})};
+                tracking = {
+                    id:claimed.id,
+                    current:() => active() && saved() && currentDocument() === document,
+                    received:promptId => journalFor(document)('ack',{claimId:claimed.id,promptId}),
+                };
             }
             const images=await runPrompt(graph,output,outputIds,cancellation,tracking);
             if (claimed) {
-                if (await finishRecovered(document,claimed,images)) session.message='处理完成。';
+                if (!images) session.message = '';
+                else if (await finishRecovered(document,claimed,images)) session.message='处理完成。';
                 return;
             }
             if (!v2 && !saved()) return;
@@ -1091,8 +1106,8 @@ function mount(graph, root, stage, marker) {
                 // The host only releases rejected claims that never reached its enqueue gate.
                 try { await journalFor(document)('rejected',{claimId:claimed.id}); } catch { /* Keep uncertain submissions. */ }
             }
-            if (!cutout) { try { await readCurrent(); } catch { /* Keep the original error. */ } }
-            session.error=(failure.message || String(failure)) + (pending ? ' 保留原任务以供查询：'+pending.id : '');session.message='';
+            session.error=failure.message || String(failure);session.message='';
+            if (!cutout) scheduleRecovery(0);
         } finally {
             session.cancellation = null;
             session.busy=false;
@@ -1142,11 +1157,13 @@ function mount(graph, root, stage, marker) {
     render();
     return {
         panel,
-        refreshMode(){if(panel.hidden===available())render();},
+        refreshMode(){
+            if (panel.hidden === available() || (journalDocument && journalDocument !== currentDocument())) render();
+        },
         canUseResult: available,
         useResult: setBase,
         dispose(){
-            disposed=true;session.views.delete(render);events.abort();editor.dispose();releases.forEach(release=>release());
+            disposed=true;clearTimeout(recoveryTimer);session.views.delete(render);events.abort();editor.dispose();releases.forEach(release=>release());
             colorPicker?.dispose();
             panel.remove();
         },

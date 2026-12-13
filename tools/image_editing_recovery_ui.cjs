@@ -9,7 +9,9 @@ const checks=[];
 async function instance(browser,id,material,materialId,width,height,sidebar){
  const p=await browser.newPage({viewport:{width,height},serviceWorkers:'block'});
  p.setDefaultTimeout(16000);
- let taskId, reload=false, reads=0; const body=[]; const pageErrors=[];p.on('pageerror',e=>pageErrors.push(String(e.stack)));
+ const completes = materialId === 'satin_silver';
+ let taskId, reload=false, reads=0, reconciles=0;
+ const journal=[]; const body=[]; const pageErrors=[];p.on('pageerror',e=>pageErrors.push(String(e.stack)));
  await p.route('**/*', async route=>{
   const r=route.request(),u=new URL(r.url());
   if(u.origin!==host)return route.abort();
@@ -17,7 +19,30 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
     const payload=r.postDataJSON();body.push(payload.prompt);taskId=payload.extra_data.extra_pnginfo.workflow.daelabLocalEditIntent;assert.match(taskId,/^[0-9a-f-]{36}$/);
     return route.fulfill({status:200,json:{prompt_id:taskId,number:0,node_errors:{}}});
   }
-  if(taskId && u.pathname.endsWith('/history/'+taskId)){ reads++; return !reload?route.fulfill({status:503,json:{}}):route.fulfill({status:200,json:{[taskId]:{status:{status_str:'success',completed:true},outputs:{90:{images:[{type:'input',subfolder:'daelab-image-editor',filename:body[0]['1'].inputs.image.split('/').at(-1).replace(/ \[input\]$/,'')}]}}}}});}
+  if (u.pathname.endsWith('/daelab/cnl/edit-recovery') && r.method()==='POST') {
+    const data=r.postDataJSON();
+    journal.push(data.action);
+    if (data.action==='reconcile') {
+      assert.equal(data.claimId,taskId);
+      assert.equal(data.scope[0],'file:'+workflowPath);
+      reconciles++;
+      // Mock expiry only. The fresh receipt must survive the real host's grace period.
+      if (!completes) return route.fulfill({json:{task:null}});
+      const response=await route.fetch();
+      assert.ok(response.ok());
+      const receipt=await response.json();
+      assert.equal(receipt.task.id,taskId);
+      return route.fulfill({response});
+    }
+  }
+  if(taskId && u.pathname.endsWith('/history/'+taskId)){
+    reads++;
+    if (!reload) return route.fulfill({status:503,json:{}});
+    if (!completes || !reconciles) return route.fulfill({json:{}});
+    const request=JSON.parse(body[0]['6'].inputs.request_json);
+    return route.fulfill({json:{[taskId]:{status:{status_str:'success',completed:true},
+      outputs:{90:{images:[request.image]}}}}});
+  }
   return route.continue();
  });
  const data=structuredClone(badge);data.id=require('node:crypto').randomUUID();
@@ -52,19 +77,43 @@ async function instance(browser,id,material,materialId,width,height,sidebar){
  await button(editor,'开始修改').click();
  for(let i=0;i<120&&!body.length;i++)await p.waitForTimeout(250);
  if(!body.length)throw Error(id+' no prompt; UI: '+(await editor.innerText()).slice(-1800));
- const g=body[0];assert.equal(body.length,1);assert.equal(g['6'].class_type,'OpenAIGPTImageNodeV2');assert.equal(g['6'].inputs.model,'gpt-image-2.5-sunburst');assert.equal(g['6'].inputs['model.quality'],'medium');
- assert.equal(g['14'].class_type,'ThresholdMask');assert.deepEqual(g['8'].inputs.edit_mask,['14',0]);
- if(materialId==='satin_silver'){assert.deepEqual(g['6'].inputs['model.images.image_2'],['3',0]);assert.equal(g['6'].inputs['model.mask'],undefined);}
- else {assert.equal(g['6'].inputs['model.images.image_2'],undefined);assert.deepEqual(g['6'].inputs['model.mask'],['14',0]);}
-
- for(let i=0;i<50&&!reads;i++)await p.waitForTimeout(100);assert.ok(reads);reload=true;
+ const g=body[0];assert.equal(body.length,1);
+ assert.equal(g['6'].class_type,'DAELAB.BadgeApp87V1');
+ const request=JSON.parse(g['6'].inputs.request_json);
+ assert.equal(request.model,'gpt-image-2.5-sunburst');
+ assert.equal(request.quality,'medium');
+ assert.equal(request.material_id,materialId);
+ assert.deepEqual(request.image,restored.base);
+ assert.ok(request.panel_mask_v1.filename);
+ const checkAutomaticUI=async()=>{
+   assert.equal(await editor.getByRole('button',{name:/查询原任务|结束跟踪/,includeHidden:true}).count(),0);
+   assert.ok(!(await editor.innerText()).includes(taskId));
+ };
+ for(let i=0;i<50&&!reads;i++)await p.waitForTimeout(100);
+ assert.ok(reads);
+ await checkAutomaticUI();
+ reload=true;
  const before=await p.evaluate(()=>globalThis.comfyAPI.app.app.rootGraph.serialize());
  await storeWorkflow(before);
  await p.reload();await p.waitForFunction(()=>globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById);
  await openAppMode(p,before,true,workflowPath);await stage(p,'局部修改').click();
- await p.waitForFunction(taskId=>globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1?.workspaces?.local?.history?.some(x=>x.id===taskId+':0'), taskId,{timeout:23000});
+ await visible(editor);
+ for(let i=0;i<150&&!reconciles;i++)await p.waitForTimeout(100);
+ assert.ok(reconciles,'expected automatic reconciliation of missing history');
+ await checkAutomaticUI();
+ if (completes) {
+   assert.ok(await button(editor,'开始修改').isDisabled(),'pending receipt must block a second submission');
+   await p.waitForFunction(taskId=>globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1?.workspaces?.local?.history?.some(x=>x.id===taskId+':0'), taskId,{timeout:23000});
+ }
+ await editor.locator('button.cnl-generation-submit:enabled:visible').filter({hasText:'开始修改'}).waitFor();
+ await checkAutomaticUI();
+ const matches=await p.evaluate(taskId=>globalThis.comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.filter(x=>x.id===taskId+':0').length,taskId);
+ assert.equal(matches,completes ? 1 : 0);
+ assert.equal(journal.filter(action=>action==='claim').length,1);
+ assert.equal(journal.filter(action=>action==='complete').length,completes ? 1 : 0);
+ assert.ok(!journal.includes('forget'));
  assert.deepEqual(pageErrors.filter(message=>!message.includes("getCanvas: canvas is null") || !message.includes("subgraphNavigationStore")),[]);
- const record={id,width,height,taskId,totalSubmits:body.length,reads,readsWhileDrawing,hostGraphLoadWarnings:pageErrors.length};assert.equal(body.length,1);checks.push(record);console.log(record);return p;
+ const record={id,width,height,taskId,totalSubmits:body.length,reconciles,matches,reads,readsWhileDrawing,hostGraphLoadWarnings:pageErrors.length};assert.equal(body.length,1);checks.push(record);console.log(record);return p;
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{
  await Promise.all([instance(browser,'silver','亚银','satin_silver',1440,940,650),instance(browser,'gold','亚金','satin_gold',960,720,340)]);

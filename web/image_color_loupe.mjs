@@ -22,7 +22,6 @@ export function attachImageColorLoupe(canvas, readPixel) {
     label.style.cssText = 'white-space:nowrap;font-variant-numeric:tabular-nums';
     const hint = document.createElement('div');
     hint.style.color = '#aab6c0';
-    hint.textContent = '点击取色';
     color.append(swatch,label);
     details.append(color,hint);
     content.append(zoom,details);
@@ -61,6 +60,7 @@ export function attachImageColorLoupe(canvas, readPixel) {
         ctx.lineWidth = 1;
         ctx.strokeRect(center+.5,center+.5,scale,scale);
         const rgb = value.slice(1).match(/../g).map(hex=>Number.parseInt(hex,16));
+        hint.textContent = value.toUpperCase();
         swatch.style.backgroundColor = value;
         label.textContent = 'RGB '+rgb.join(' ');
         loupe.hidden = false;

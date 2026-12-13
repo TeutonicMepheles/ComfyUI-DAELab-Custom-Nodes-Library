@@ -1,6 +1,5 @@
 import { drawBrushStrokes } from './badge_selection_render.mjs';
 import { ensurePolygon } from './image_editing_model.mjs?v=20261119-local-edit';
-import { attachImageColorLoupe, COLOR_SAMPLE_CURSOR } from './image_color_loupe.mjs?v=20261127-card-proportions';
 
 const MARK = '#ff3555';
 const vertexRadius = 10;
@@ -60,10 +59,9 @@ function drawStroke(ctx, stroke, width, height, color) {
     drawBrushStrokes(ctx, [{diameter:stroke.size,points:stroke.points.map(([x,y])=>({x,y}))}], width, height);
 }
 
-export function createSelectionEditor(canvas, { update, sample }) {
+export function createSelectionEditor(canvas, { update }) {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const events = new AbortController();
-    canvas.style.setProperty('--cnl-color-sample-cursor',COLOR_SAMPLE_CURSOR);
     const brushOutline = document.createElement('span');
     brushOutline.className = 'cnl-edit-brush-outline';
     brushOutline.hidden = true;
@@ -72,7 +70,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
     let image, draft, tool, editing, colorMask, colorSignature;
     let brushSize = .018;
     const commit = () => { draw(); update(); };
-    const loupe = attachImageColorLoupe(canvas,event=>image && tool==='sample' ? readPixel(event) : null);
 
     function hideBrushOutline() {
         brushOutline.hidden = true;
@@ -217,7 +214,7 @@ export function createSelectionEditor(canvas, { update, sample }) {
         const { width, height } = canvas;
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(image, 0, 0);
-        if (tool === 'preview' || tool === 'sample') return;
+        if (tool === 'preview') return;
         if (tool === 'sam') { drawSAM(); return; }
         if (draft.position === 'annotation') {
             for (const stroke of draft.strokes.annotation) drawStroke(ctx, stroke, width, height, MARK);
@@ -246,13 +243,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
         return [unit(event.clientX, rect.left, rect.width), unit(event.clientY, rect.top, rect.height)];
     }
 
-    function readPixel(event) {
-        const [u,v] = coordinates(event);
-        const x = Math.min(canvas.width-1,Math.floor(u*canvas.width));
-        const y = Math.min(canvas.height-1,Math.floor(v*canvas.height));
-        const [red,green,blue] = ctx.getImageData(x,y,1,1).data;
-        return {x,y,value:'#'+[red,green,blue].map(n=>n.toString(16).padStart(2,'0')).join('')};
-    }
 
     function vertex(at) {
         const rect = canvas.getBoundingClientRect();
@@ -262,10 +252,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
     function begin(event) {
         if (editing || !image || !draft || ['preview','mask-preview','none'].includes(tool) || ![0,2].includes(event.button)) return;
         event.preventDefault();
-        if (tool === 'sample') {
-            sample(readPixel(event).value);
-            return;
-        }
         const at = coordinates(event);
         if (tool === 'sam') {
             const negative = event.shiftKey || event.button === 2;
@@ -358,7 +344,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
         draw,
         setImage(next) {
             hideBrushOutline();
-            loupe.hide();
             editing = null;
             image = next;
             colorMask = null;
@@ -372,7 +357,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
         setView(next, nextTool, size) {
             if (draft !== next || tool !== nextTool) editing = null;
             if (tool !== nextTool || brushSize !== size) hideBrushOutline();
-            if (nextTool !== 'sample') loupe.hide();
             draft = next;
             tool = nextTool;
             brushSize = size;
@@ -404,6 +388,6 @@ export function createSelectionEditor(canvas, { update, sample }) {
             sc.putImageData(data,0,0);
             return {mask:selection, guide,width,height};
         },
-        dispose() { if(frame) cancelAnimationFrame(frame); layers.clear(); events.abort(); resize.disconnect(); brushOutline.remove(); loupe.dispose(); },
+        dispose() { if(frame) cancelAnimationFrame(frame); layers.clear(); events.abort(); resize.disconnect(); brushOutline.remove(); },
     };
 }

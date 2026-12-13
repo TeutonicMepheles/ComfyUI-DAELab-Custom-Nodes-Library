@@ -12,7 +12,7 @@ import { applyCompactGroupSelection } from './compact_color_group_controls.mjs';
 import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs?v=20261208-threshold-fill';
 import { MAX_MASK_V1_GROUPS } from './multi_color_mask_v1_model.mjs?v=20260901-1';
 import { BADGE_APP_PALETTE } from './badge_ui_styles.mjs';
-import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261201-sticky-color-reference';
+import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=shared-picker-1214';
 import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=reference-clear-focus';
 import { exhibitionMarker, saveExhibitionResult, selectExhibitionPromptOutput } from './exhibition_generation_model.mjs?v=20261202-app-results';
 import { createReferenceImageGallery, createReferenceImageToolbar, REFERENCE_IMAGE_EMPTY_TEXT } from './reference_image_controls.mjs?v=reference-empty-state';
@@ -24,7 +24,7 @@ import { executionPriceInput, generationPriceEstimator } from './generation_pric
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';
 import { bindCreativeField } from './vendor/generation-ui-shared/creative_field.mjs';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, OUTPUT_ID, EXHIBITION_EDIT_MAX, editOutputIds, DEFAULT_POLYGON, editModes, requiresEditGuide, usesBadgeMaterialCrop, editReferenceCount, isSavedEditCandidate, compileEdit, compileCutout, defaultDraft, ensurePolygon, imageKey, imageWidgetValue, installedRmbgModel, setPosition, sourceRef, validPolygon } from './image_editing_model.mjs?v=20261212-material-crop';
-import { createSelectionEditor } from './image_editing_selection.mjs?v=dirty-brush';
+import { createSelectionEditor } from './image_editing_selection.mjs?v=shared-picker-1214';
 import { attachPreviewResize, previewHeightSetting } from './preview_resize.mjs';
 import { wrapMaterialIndex } from './material_prompt_model.mjs';
 import { catalogEntries, makeCatalogThumbnailUrl, renderThumbnailGrid, resolveCatalogId } from './thumbnail_selector.mjs';
@@ -519,7 +519,6 @@ function mount(graph, root, stage, marker) {
         ['color','颜色','palette-line'],['polygon','多边形','pentagon-line'],
     ],()=>draft().maskKind,value=>{
         draft().maskKind=value;
-        if (tool==='sample') tool='';
         if (value==='polygon') ensurePolygon(draft());
     });
     scope?.row.classList.add('cnl-edit-segmented-choices');
@@ -552,11 +551,6 @@ function mount(graph, root, stage, marker) {
         },
     });
     colorTools.append(colorActions.element);
-    function setSampling(enabled) {
-        previewingMask=false;
-        tool=enabled?'sample':'';
-        render();
-    }
     const colorList = createMaskGroupList('颜色组');
     colorTools.append(colorList);
     const selectColorRow = index => {
@@ -564,23 +558,22 @@ function mount(graph, root, stage, marker) {
         applyCompactGroupSelection(colorList,String(index));
     };
     let colorRows = [];
-    const colorPicker = cutout ? null : attachBadgeColorPicker(colorList,canvas,null,null,()=>active() && !panel.hidden && !colorTools.hidden,{
-        canPickFromImage:()=>Boolean(source),
-        reference: inputBlock,
-        pickFromImage(input) {
-            const index = colorRows.findIndex(row=>row.picker===input);
-            if (index < 0) return;
-            activeColor = index;
-            setSampling(true);
-            input.focus({preventScroll:true});
-            canvas.scrollIntoView({block:'nearest'});
+    const colorPicker = cutout ? null : attachBadgeColorPicker(colorList,canvas,{
+        live:()=>active() && !panel.hidden && !colorTools.hidden,
+        canSample:()=>Boolean(source),
+        reference:inputBlock,
+        pickLabel:'从底图取色',
+        prepareSource() {
+            previewingMask = false;
+            tool = '';
+            render();
         },
     });
 
     function syncColorReference() {
         if (!colorPicker) return;
         const picking = !panel.hidden && !colorTools.hidden && (
-            tool === 'sample' || colorList.hasAttribute('data-badge-color-picking') ||
+            colorList.hasAttribute('data-badge-color-picking') ||
             colorList.contains(document.activeElement) && document.activeElement.hasAttribute('data-daelab-color-control-trigger')
         );
         const expanded = picking && Boolean(source);
@@ -595,12 +588,6 @@ function mount(graph, root, stage, marker) {
         signal.addEventListener('abort', () => pickerObserver.disconnect(), {once:true});
         colorList.addEventListener('focusin', render, {signal});
         colorList.addEventListener('focusout', () => queueMicrotask(render), {signal});
-        document.addEventListener('pointerdown', event => {
-            if (tool === 'sample' && !basePreview.contains(event.target) && !colorList.contains(event.target)) setSampling(false);
-        }, {signal, capture:true});
-        document.addEventListener('focusin', event => {
-            if (tool === 'sample' && !basePreview.contains(event.target) && !colorList.contains(event.target)) setSampling(false);
-        }, {signal});
     }
 
     function createColorRow(group, index) {
@@ -673,9 +660,8 @@ function mount(graph, root, stage, marker) {
         maskActions.insertBefore(polygonReset, previewMask);
     }
     panel.addEventListener('keydown',event=>{
-        if (event.key!=='Escape' || !previewingMask && tool!=='sample') return;
+        if (event.key!=='Escape' || !previewingMask) return;
         event.stopPropagation();
-        if (tool==='sample') {setSampling(false);return;}
         previewingMask=false;
         render();
         previewMask.focus();
@@ -688,13 +674,7 @@ function mount(graph, root, stage, marker) {
     else strokeControls.prepend(brushSize);
     releases.push(disposeSize);
     size.addEventListener('input',render,{signal});
-    const editor = createSelectionEditor(canvas,{update:changed,sample(value){
-        const {picker}=colorRows[activeColor];
-        picker.value=value;
-        tool='';
-        picker.dispatchEvent(new Event('change'));
-        render();
-    }});
+    const editor = createSelectionEditor(canvas,{update:changed});
 
     const operations = cutout ? null : section('修改内容');
     const editTabs = operations && toggleRow(operations,'修改方式',[
@@ -838,6 +818,7 @@ function mount(graph, root, stage, marker) {
     function loadBase() {
         const request = ++imageRequest;
         source = null;
+        colorPicker?.close();
         editor.setImage(null);
         sourceLoading = Boolean(state.base);
         if (!state.base) return;
@@ -903,7 +884,6 @@ function mount(graph, root, stage, marker) {
         colorTools.hidden = !colorMode;
         if (!enabled || !colorMode) {
             colorPicker?.close();
-            if (tool === 'sample') tool = '';
         }
         if (colorMode) {
             if (colorRows.length!==item.colors.length || colorRows.some((row,index)=>row.group!==item.colors[index])) {
@@ -930,7 +910,6 @@ function mount(graph, root, stage, marker) {
         if (polygonReset) polygonReset.hidden=!polygon;
         canvas.hidden=!source;
         baseResize.update();
-        canvas.dataset.sampling=String(tool==='sample');
         if (text) {
             const required = item.edit === 'semantic';
             const description = required ? item.text : item.additionalText?.[item.edit] ?? '';
@@ -984,7 +963,7 @@ function mount(graph, root, stage, marker) {
         }
         const editTool = annotation ? 'annotation' : tool || (polygon ? 'polygon' : 'none');
         const referenceActive = syncColorReference();
-        const viewTool = cutout ? sam?'sam':'preview' : referenceActive && tool !== 'sample' ? 'preview' : previewingMask?'mask-preview':editTool;
+        const viewTool = cutout ? sam?'sam':'preview' : referenceActive ? 'preview' : previewingMask?'mask-preview':editTool;
         editor.setView(item,viewTool,Number(size.value)/1000);
         if (!cutout && journalDocument && journalDocument !== currentDocument()) {
             journalDocument = undefined;
@@ -1287,7 +1266,7 @@ app.registerExtension({
         const palette=element('style',document.head);
         palette.textContent='.cnl-image-editing,.cnl-image-stage-tabs,.cnl-app-results,.cnl-edit-color-popup,.cnl-expo-camera {'+BADGE_APP_PALETTE+'}';
         const style=element('link',document.head);
-        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=mask-eraser',import.meta.url).href;
+        style.rel='stylesheet';style.href=new URL('./image_editing_app.css?v=shared-picker-1214',import.meta.url).href;
         const typography = element('link',document.head);
         typography.rel='stylesheet';typography.href=new URL('./workflow_app_typography.css?v=shared-camera-reference',import.meta.url).href;
         const font=element('link',document.head);

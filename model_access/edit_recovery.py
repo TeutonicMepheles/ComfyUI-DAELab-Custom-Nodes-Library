@@ -4,7 +4,11 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+from time import time
 from uuid import UUID
+
+
+MISSING_GRACE_MS = 5 * 60 * 1000
 
 
 class ChangedClaim(ValueError):
@@ -17,6 +21,51 @@ def identifier(value):
     return value
 
 
+def _archive_reason(queue, claim, task, updated_at):
+    """Read the queue before history: Comfy moves completed work between them under its mutex."""
+    try:
+        snapshot = getattr(queue, "get_current_queue_volatile", None) or queue.get_current_queue
+        running, pending = snapshot()
+        for group in (running, pending):
+            if not isinstance(group, (list, tuple)):
+                return None
+            for item in group:
+                if (not isinstance(item, (list, tuple)) or len(item) < 2 or
+                        not isinstance(item[1], str) or not item[1] or item[1] == claim):
+                    return None
+        history = queue.get_history(prompt_id=claim)
+    except Exception:
+        # A missing or unavailable host API is not evidence of an empty queue.
+        return None
+    if not isinstance(history, dict):
+        return None
+    if not history:
+        if type(updated_at) is int and 0 < updated_at <= int(time() * 1000) - MISSING_GRACE_MS:
+            return "missing"
+        return None
+
+    record = history.get(claim)
+    if not isinstance(record, dict):
+        return None
+    status, outputs = record.get("status"), record.get("outputs")
+    if not isinstance(status, dict) or not isinstance(outputs, dict):
+        return None
+    state = status.get("status_str")
+    if state != "error" and not (state == "success" and status.get("completed") is True):
+        return None
+    # Only the requested output nodes count. Intermediate candidates can survive a failed edit.
+    ids = task.get("outputIds")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        return None
+    for node in ids:
+        output = outputs.get(node, {})
+        if not isinstance(output, dict) or not isinstance(output.get("images", []), list):
+            return None
+    if any(not outputs.get(node, {}).get("images") for node in ids):
+        return state + "_without_final_images"
+    return None
+
+
 class EditReceipts:
     def __init__(self, user_directory):
         self.path = Path(user_directory) / "daelab" / "edit-recovery.sqlite3"
@@ -26,10 +75,25 @@ class EditReceipts:
                 owner TEXT NOT NULL, scope TEXT NOT NULL, claim TEXT NOT NULL,
                 phase TEXT NOT NULL, task TEXT NOT NULL, PRIMARY KEY(owner, scope), UNIQUE(owner,claim))""")
 
+            # Keep the original five-column table writable by older Desktop versions.
+            db.execute("""CREATE TABLE IF NOT EXISTS edit_clock(
+                owner TEXT NOT NULL, claim TEXT NOT NULL, updated_at INTEGER NOT NULL,
+                PRIMARY KEY(owner,claim))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS edit_archive(
+                owner TEXT NOT NULL, scope TEXT NOT NULL, claim TEXT NOT NULL, phase TEXT NOT NULL,
+                task TEXT NOT NULL, reason TEXT NOT NULL, archived_at INTEGER NOT NULL,
+                PRIMARY KEY(owner,claim))""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS edit_clock_delete AFTER DELETE ON edits
+                BEGIN DELETE FROM edit_clock WHERE owner=OLD.owner AND claim=OLD.claim; END""")
+
+    @staticmethod
+    def _touch(db, owner, claim):
+        db.execute("INSERT OR REPLACE INTO edit_clock VALUES(?,?,?)", (owner, claim, int(time() * 1000)))
+
     def connect(self):
         return sqlite3.connect(self.path, timeout=5)
 
-    def action(self, owner, body):
+    def action(self, owner, body, queue=None):
         scope = body.get("scope")
         if not isinstance(scope, list) or len(scope) != 3 or not all(
             isinstance(value, str) and 0 < len(value) <= 1024 for value in scope
@@ -46,7 +110,11 @@ class EditReceipts:
             claim = identifier(body.get("claimId"))
             if action == "claim":
                 if row and row[1] != "complete":
-                    raise ChangedClaim("已有修改任务，请查询原任务。")
+                    raise ChangedClaim("已有修改任务，正在同步任务状态。")
+                if db.execute("SELECT 1 FROM edit_archive WHERE owner=? AND claim=?", (owner,claim)).fetchone():
+                    raise ChangedClaim("原任务已归档。")
+                if db.execute("SELECT 1 FROM edits WHERE owner=? AND claim=?", (owner,claim)).fetchone():
+                    raise ChangedClaim("原任务已存在。")
                 data = body.get("task")
                 if not isinstance(data, dict) or data.get("id") != claim:
                     raise ValueError("编辑任务身份无效。")
@@ -57,10 +125,27 @@ class EditReceipts:
                     raise ValueError("任务记录过大。")
                 db.execute("""INSERT INTO edits VALUES(?,?,?,?,?) ON CONFLICT(owner,scope) DO UPDATE SET
                     claim=excluded.claim,phase=excluded.phase,task=excluded.task""",(owner,key,claim,"claimed",encoded))
+                if row:
+                    db.execute("DELETE FROM edit_clock WHERE owner=? AND claim=?", (owner,row[0]))
+                self._touch(db, owner, claim)
                 return {**task, "phase":"claimed"}
             if not row or row[0] != claim:
                 raise ChangedClaim("原任务已在其他窗口更新。")
             task = json.loads(row[2])
+            if action == "reconcile":
+                # BEGIN IMMEDIATE serializes reconciliation with dispatch and successor claims.
+                clock = db.execute("SELECT updated_at FROM edit_clock WHERE owner=? AND claim=?",
+                                   (owner,claim)).fetchone()
+                reason = None
+                if (row[1] in ("claimed", "sent", "complete") and
+                        task.get("id") == claim and task.get("promptId") == claim):
+                    reason = _archive_reason(queue, claim, task, clock[0] if clock else task.get("at"))
+                if not reason:
+                    return {**task, "phase":row[1]}
+                db.execute("INSERT INTO edit_archive VALUES(?,?,?,?,?,?,?)",
+                           (owner,key,claim,row[1],row[2],reason,int(time() * 1000)))
+                db.execute("DELETE FROM edits WHERE owner=? AND scope=? AND claim=?", (owner,key,claim))
+                return None
             if action == "forget" or (action == "rejected" and row[1] == "claimed"):
                 db.execute("DELETE FROM edits WHERE owner=? AND scope=? AND claim=?", (owner,key,claim))
                 return None
@@ -71,16 +156,18 @@ class EditReceipts:
             elif action == "complete":
                 phase = "complete"
             else:
-                raise ChangedClaim("原任务状态已更新，请查询原任务。")
+                raise ChangedClaim("原任务状态已更新，本次操作未生效。")
             db.execute("UPDATE edits SET task=?,phase=? WHERE owner=? AND scope=? AND claim=?",
                        (json.dumps(task,ensure_ascii=False), phase, owner,key,claim))
+            self._touch(db, owner, claim)
             return {**task,"phase":phase}
 
     def dispatch(self, owner, claim):
         with closing(self.connect()) as db, db:
             if db.execute("UPDATE edits SET phase='sent' WHERE owner=? AND claim=? AND phase='claimed'",
                           (owner,identifier(claim))).rowcount != 1:
-                raise ChangedClaim("原任务已提交或已结束跟踪，请查询已有任务。")
+                raise ChangedClaim("原任务已提交或已失效，本次未重复提交。")
+            self._touch(db, owner, claim)
 
 
 def register_receipts(server, ledger, web):
@@ -91,7 +178,7 @@ def register_receipts(server, ledger, web):
             if not isinstance(data,dict):
                 raise ValueError("请求格式无效。")
             owner = server.user_manager.get_request_user_id(request)
-            task = await asyncio.to_thread(ledger.action, owner, data)
+            task = await asyncio.to_thread(ledger.action, owner, data, getattr(server, "prompt_queue", None))
             return web.json_response({"task":task}, headers={"Cache-Control":"no-store"})
         except ChangedClaim as exc:
             return web.json_response({"error":str(exc)}, status=409)

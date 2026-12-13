@@ -39,7 +39,7 @@ import {
 } from "./polygon_mask_events.mjs?v=20260904-1";
 
 const EXTENSION_NAME = "DAELab.BadgeAppLayoutV1";
-const UI_VERSION = 2026112001;
+const UI_VERSION = 2026121301;
 const GLOBAL_RUNTIME_KEY = "__DAELAB_BADGE_APP_LAYOUT_RUNTIME__";
 const GLOBAL_MODULE_KEY = "__DAELAB_BADGE_APP_LAYOUT_MODULE_VERSION__";
 const ROOT_SELECTOR = '[data-testid="linear-widgets"]';
@@ -332,27 +332,45 @@ function createRuntime() {
         }
     }
 
+    let selectingTab = false;
     function selectTab(tabId, focus = false) {
-        if (!layout) return;
+        if (!layout || selectingTab) return;
+        selectingTab = true;
+        try {
+            applyTab(tabId);
+            if (focus) tabButtons.get(tabId)?.focus();
+        } finally {
+            selectingTab = false;
+        }
+    }
+
+    function applyTab(tabId) {
+        let enabled = false;
         if (isBadgePrototype(graph) && ['build', 'local'].includes(tabId)) {
             const id = layout.tabById.get(tabId)?.enabledItemId;
-            if (id) layout.stateNode?.daelabBooleanHierarchyV1?.setItemValue(id, true);
+            if (id) enabled = layout.stateNode?.daelabBooleanHierarchyV1?.setItemValue(id, true);
         }
+        if (!enabled && tabId === activeTab && !focusedInputKey && !expandedInputKey) return;
         const state = readHierarchyState(layout.stateNode);
         const availability = getTabAvailability(layout, state);
         if (!availability.get(tabId)) {
             const tab = layout.tabById.get(tabId);
             announce(badgeText("app_layout.text_004", {p0: (tab?.title || tabId)}));
-            if (focus) tabButtons.get(tabId)?.focus();
             return;
         }
+        const changed = activeTab !== tabId;
         activeTab = tabId;
         syncBadgeMediaScope87(graph, tabId);
         focusedInputKey = null;
         expandedInputKey = null;
         contextSignature = "";
         render(state);
-        if (focus) tabButtons.get(tabId)?.focus();
+        // The local editor reads aria-selected. Notify it before the next paint.
+        if (changed && activeTab === tabId) {
+            globalThis.dispatchEvent?.(new CustomEvent("daelab:app-layout-changed", {
+                detail: { active: true },
+            }));
+        }
     }
 
     function handleTabKeydown(event) {

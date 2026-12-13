@@ -33,6 +33,12 @@ def masked_prompt(details):
     return assemble('local_material', slots={'details': details})
 
 
+def opaque_material_prompt(material_id):
+    if material_id not in manifest()['materials']:
+        raise ValueError(f'Unknown opaque material: {material_id}')
+    return render(f'materials/{material_id}/opaque')
+
+
 def semantic_prompt(user_prompt):
     return assemble('local_semantic', {'user_prompt': user_prompt})
 

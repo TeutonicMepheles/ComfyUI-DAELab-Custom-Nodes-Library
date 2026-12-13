@@ -2,6 +2,7 @@
   "default": {
     "color_policy": "preserve",
     "transport": "opaque_locator_image",
+    "locator_color": "#ff2f8f",
     "optical_constraints": {"preserve_base_lightness": false},
     "validation": {
       "enforce_visibility": true,

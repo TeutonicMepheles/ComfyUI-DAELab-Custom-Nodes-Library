@@ -86,10 +86,15 @@ class Badge88Tests(unittest.TestCase):
                 key = id.removeprefix('material_')
                 constraint = next(v for k,i,v in nodes if i == f'constraint_{key}')
                 composite = next(v for k,i,v in nodes if i == f'composite_{key}')
-                self.assertIs(values['model.mask'],constraint['region_mask'])
-                self.assertIs(values['model.mask'],composite['edit_mask'])
+                self.assertNotIn('model.mask',values)
+                self.assertIs(composite['edit_mask'],constraint['region_mask'])
+                self.assertIn('model.images.image_2',values)
+                self.assertIn('玫红覆盖区域',values['prompt'])
                 self.assertTrue(constraint['preserve_optics'])
-                self.assertNotIn('model.images.image_2',values)
+                if key.endswith('_a'):
+                    self.assertIn('intrinsic_guide',values['model.images.image_1'][0])
+                else:
+                    self.assertFalse(values['model.images.image_1'][0].endswith('_intrinsic_guide'))
         finals = [v for k,i,v in nodes if i.startswith('final_composite_')]
         self.assertEqual(len(finals),2)
         self.assertTrue(torch.is_tensor(finals[0]['previous_master']))

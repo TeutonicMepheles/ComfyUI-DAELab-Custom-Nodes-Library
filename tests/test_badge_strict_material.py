@@ -109,10 +109,48 @@ class BadgeStrictMaterialTests(unittest.TestCase):
         self.assertGreater(float((out_lab[..., 0] - lab[..., 0])[selected].mean()), .05)
         candidate_error = torch.linalg.vector_norm((MODULE._rgb_to_oklab(candidate) - lab)[..., 1:], dim=-1)
         output_error = torch.linalg.vector_norm((out_lab - lab)[..., 1:], dim=-1)
+        self.assertLess(float(output_error[selected].mean()), 1e-5)
         self.assertLess(float(output_error[selected].mean()), float(candidate_error[selected].mean()))
         report = json.loads(result[-1])
         self.assertEqual(report['processing'], 'preserve_optics')
         self.assertEqual(report['color_policy'], 'preserve')
+
+    def test_nonmetals_never_borrow_candidate_hue_at_gamut_boundary(self):
+        base, mask, height = self.make_square()
+        base[:] = torch.tensor([.898, .435, .082])
+        base_lab = MODULE._rgb_to_oklab(base)
+        candidate_lab = base_lab.clone()
+        candidate_lab[..., 0] += torch.linspace(0, .3, base.shape[2])[None, None, :]
+        candidate_lab[..., 1] += .12
+        candidate_lab[..., 2] -= .10
+        candidate = MODULE._oklab_to_rgb(candidate_lab)
+        selected = mask > .5
+        for material in (
+            "baked_enamel",
+            "glitter",
+            "rhinestone",
+            "transparent_lacquer",
+        ):
+            with self.subTest(material=material):
+                output = MODULE.BadgeMaterialConstraintV1().constrain(
+                    base,
+                    candidate,
+                    base,
+                    height,
+                    mask,
+                    material_id=material,
+                    preserve_optics=True,
+                )[0]
+                output_lab = MODULE._rgb_to_oklab(output)
+                chroma_error = torch.linalg.vector_norm(
+                    output_lab[..., 1:] - base_lab[..., 1:], dim=-1
+                )
+                self.assertLess(float(chroma_error[selected].max()), 1e-5)
+                self.assertTrue(torch.equal(output[~selected], base[~selected]))
+                self.assertGreater(
+                    float((output_lab[..., 0] - base_lab[..., 0])[selected].max()),
+                    .01,
+                )
 
     def test_optical_edit_does_not_invent_texture_for_unchanged_candidate(self):
         base, mask, height = self.make_square()
@@ -133,6 +171,59 @@ class BadgeStrictMaterialTests(unittest.TestCase):
         self.assertLess(abs(float(delta.median())), .002)
         self.assertGreater(float(delta.std()), .01)
         self.assertTrue(torch.equal(output[~selected], base[~selected]))
+
+    def test_local_hue_restores_reflections_and_preserves_source_hues_and_holes(self):
+        base, mask, height = self.make_square()
+        mask[:, 24:27, :] = 0
+        base[:, :, :32] = torch.tensor([.9, .44, .08])
+        base[:, :, 32:] = torch.tensor([.12, .58, .52])
+        candidate = torch.full_like(base, .6)
+        candidate[:, 30::5] = 1.
+        candidate[:, 31::5] = torch.tensor([.1, .15, .8])
+        selected = mask > .5
+        for material in ('rhinestone', 'baked_enamel', 'glitter', 'transparent_lacquer'):
+            with self.subTest(material=material):
+                value = MODULE.BadgeMaterialConstraintV1().constrain(
+                    base, candidate, base, height, mask, material_id=material,
+                    preserve_optics=True, source_hue_optics=True)
+                output = value[0]
+                self.assertEqual(json.loads(value[-1])['processing'], 'source_hue_optics')
+                self.assertTrue(torch.equal(output[~selected], base[~selected]))
+                source = MODULE._rgb_to_oklab(base)[selected]
+                final = MODULE._rgb_to_oklab(output)[selected]
+                self.assertLess((source[:, 1] * final[:, 2] - source[:, 2] * final[:, 1]).abs().max(), 1e-5)
+                self.assertGreaterEqual((source[:, 1:] * final[:, 1:]).sum(-1).min(), -1e-6)
+                self.assertGreater((final[:, 0] - source[:, 0]).max(), .13)
+                if material == 'transparent_lacquer':
+                    self.assertGreaterEqual((final[:, 0] - source[:, 0]).min(), -1e-5)
+
+    def test_local_hue_preserves_facet_depth_and_ignores_outside_context(self):
+        base, mask, height = self.make_square()
+        base[:] = torch.tensor([.98, .96, .91])
+        raw = torch.full_like(base, .72)
+        raw[:, :, 1::3] = .35
+        raw[:, :, 2::3] = 1.
+        def transfer(candidate):
+            return MODULE.BadgeMaterialConstraintV1().constrain(
+                base, candidate, base, height, mask, material_id='rhinestone',
+                preserve_optics=True, source_hue_optics=True)[0]
+        output = transfer(raw)
+        raw[mask == 0] = 0.
+        self.assertTrue(torch.equal(transfer(raw), output))
+        self.assertTrue(torch.equal(transfer(base), base))
+        l = MODULE._rgb_to_oklab(output)[mask > .5][:, 0]
+        self.assertGreater(l.max() - l.min(), .4)
+        self.assertLess((l > .99).float().mean(), .4)
+
+    def test_local_exposure_tracks_source_gradient_per_batch(self):
+        base, mask, height = self.make_square()
+        base[:] = torch.linspace(.3, .7, 64)[None, None, :, None]
+        raw = torch.stack((torch.full_like(base[0], .48), torch.full_like(base[0], .52)))
+        value = MODULE.BadgeMaterialConstraintV1().constrain(
+            base.expand(2, -1, -1, -1), raw, base, height, mask,
+            preserve_optics=True, source_hue_optics=True, material_id='baked_enamel')[0]
+        for sample in value:
+            self.assertGreater(sample[30, 45].mean() - sample[30, 18].mean(), .05)
 
     def make_square(self, size=64):
         mask = torch.zeros((1, size, size), dtype=torch.float32)

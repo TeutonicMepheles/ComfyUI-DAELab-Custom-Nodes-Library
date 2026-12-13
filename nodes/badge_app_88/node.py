@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from ..badge_app_87 import node as legacy
+from ..badge_app_87.material_policy import bind_region_mask_transport, generation_policy, material_config
 from ..badge_app_87.prompts import color_finish_prompt, original_color_prompt
 
 _PREVIEWS = {}
@@ -49,7 +50,7 @@ def validate_groups(config):
 def prepare(request):
     if request.get('stage') != 'local' or request.get('selection') != 'color':
         raise ValueError('Region materials require local color selection.')
-    groups = validate_groups(request.get('local_regions'))
+    groups = [material_config(group) for group in validate_groups(request.get('local_regions'))]
     # Reuse target fitting, palette handling and map/source validation unchanged.
     prepared = legacy.prepare({**request, 'edit_mode': 'semantic', 'prompt': '局部区域材质',
                                'colors': {'groups': [{'color': g['color'], 'threshold': g.get('threshold', 30)} for g in groups]}})
@@ -68,8 +69,11 @@ def prepare(request):
         mask = legacy.tensor(legacy.contain((assigned == index).astype(np.uint8) * 255, legacy.dimensions(request), True, 0))
         if int((mask > .5).sum()) < 16:
             raise ValueError(f'Region {index + 1} ({group["id"]}) is empty or below 16 pixels; adjust its color or tolerance.')
-        prompt = legacy.masked_prompt(legacy.material_prompt(group))
-        prompt += f'\n材质表现强度：{group.get("material_strength", 1)*100:.0f}%。'
+        if generation_policy(group).get('transport') == 'opaque_locator_image':
+            prompt = legacy.opaque_material_prompt(group['material_id'])
+        else:
+            prompt = legacy.masked_prompt(legacy.material_prompt(group))
+            prompt += f'\n材质表现强度：{group.get("material_strength", 1)*100:.0f}%。'
         regions.append((mask, prompt, group))
     prepared['regions'] = regions
     prepared['mask'] = torch.stack([mask for mask, _, _ in regions]).amax(dim=0)
@@ -89,10 +93,10 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
         return {}
 
     def bind_region_mask(self, inputs, mask, config, graph=None, name=None):
-        inputs['model.mask'] = mask
+        return bind_region_mask_transport(inputs, mask, config, graph=graph, name=name)
 
     def mask_transport(self, config):
-        return 'alpha_mask'
+        return 'opaque_locator_image'
 
     def finish_reference(self, prepared):
         reference = prepared.get('color_reference')
@@ -110,6 +114,20 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
     def composite_region(self, graph, key, prepared, current, candidate, mask, config):
         return graph.node('BadgeDeterministicComposite', id=f'composite_{key}',
                           previous_master=current, edit_candidate=candidate, edit_mask=mask).out(0)
+
+    def finish_region(self, graph, key, request, config, prepared, current, candidate, mask):
+        raw_candidate = candidate
+        material_id, material = legacy.resolve_material(legacy.load_materials(), config['material_id'])
+        candidate = graph.node('BadgeMaterialConstraintV1', id=f'constraint_{key}',
+            base_image=current, candidate_image=candidate, flat_image=prepared['base'],
+            height_map=torch.zeros_like(prepared['support']), region_mask=mask,
+            color_policy=config.get('color_policy', 'preserve'), intrinsic_color_hex=material.get('intrinsic_color_hex', '#808080'),
+            mean_chroma_limit=.02, p95_chroma_limit=.05, median_low_frequency_lightness_limit=.03,
+            high_frequency_strength=1., material_id=material_id, material_strength=config.get('material_strength', 1),
+            mid_frequency_strength=1., minimum_visible_mean=0., minimum_visible_p95=0.,
+            pattern_seed=config.get('reroll_revision', 0), deterministic_fallback=True, preserve_optics=True, **self.constraint_options(config)).out(0)
+        composite = self.composite_region(graph,key,prepared,current,candidate,mask,config)
+        return self.inspect_region(graph,key,request,config,current,raw_candidate,candidate,composite,mask)
 
     def execute(self, request_json):
         request = json.loads(request_json)
@@ -175,6 +193,10 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
                       'model.quality': request.get('quality', 'low'), 'n': 1,
                       'seed': (int(request.get('seed', 0)) + seed_offset) % 2147483647,
                       'model.images.image_1': base}
+            if self.workflow_version == '8.7' and config and config.get('crop_material'):
+                from ..badge_app_87 import material_crop
+                return material_crop.generate(graph, name, inputs, mask, config['material_id'], report,
+                                              locator=config['crop_locator'], diagnostics=config['crop_diagnostics'])
             if mask is not None:
                 self.bind_region_mask(inputs, mask, config or {}, graph=graph, name=name)
             if palette is not None:
@@ -193,18 +215,7 @@ class BadgeApp88V1(legacy.BadgeApp87V1):
             for index, (mask, prompt, config) in enumerate(prepared['regions']):
                 key = f'{variant}_{config["id"]}'
                 candidate = generate(f'material_{key}', prompt, current, variant*1000 + index + 1 + config.get('reroll_revision', 0), mask=mask, config=config)
-                raw_candidate = candidate
-                material_id, material = legacy.resolve_material(legacy.load_materials(), config['material_id'])
-                candidate = graph.node('BadgeMaterialConstraintV1', id=f'constraint_{key}',
-                    base_image=current, candidate_image=candidate, flat_image=prepared['base'],
-                    height_map=torch.zeros_like(prepared['support']), region_mask=mask,
-                    color_policy=config.get('color_policy', 'preserve'), intrinsic_color_hex=material.get('intrinsic_color_hex', '#808080'),
-                    mean_chroma_limit=.02, p95_chroma_limit=.05, median_low_frequency_lightness_limit=.03,
-                    high_frequency_strength=1., material_id=material_id, material_strength=config.get('material_strength', 1),
-                    mid_frequency_strength=1., minimum_visible_mean=0., minimum_visible_p95=0.,
-                    pattern_seed=config.get('reroll_revision', 0), deterministic_fallback=True, preserve_optics=True, **self.constraint_options(config)).out(0)
-                composite = self.composite_region(graph,key,prepared,current,candidate,mask,config)
-                current = self.inspect_region(graph,key,request,config,current,raw_candidate,candidate,composite,mask)
+                current = self.finish_region(graph, key, request, config, prepared, current, candidate, mask)
             if reference is not None:
                 exceptions = '；'.join(f'已应用的{legacy.load_materials()[g["material_id"]].get("label", g["material_id"])}材质保留其材质本色' for _, _, g in prepared['regions'] if g.get('color_policy') == 'material_intrinsic')
                 finish = color_finish_prompt(local=True, exceptions=exceptions)

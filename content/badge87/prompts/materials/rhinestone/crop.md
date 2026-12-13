@@ -1,0 +1,1 @@
+Use image 3 for the size, packing density, facets and sparkle of the rhinestones. Set individually legible tiny faceted rhinestones in closely spaced rows. Tint the translucent stones to match each original fill color and gradient of image 1. Show varied bright facet highlights, realistic internal refraction and fine contact shadows.

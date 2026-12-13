@@ -221,11 +221,9 @@ class Badge87Tests(unittest.TestCase):
             with self.subTest(material=material_id), patch.object(M, 'load_source', return_value=self.source()):
                 local = M.prepare(self.request(edit_mode='material', material={'material_id': material_id}))
                 prompt = local['prompt']
-                if material_id in ('satin_gold', 'satin_silver'):
-                    self.assertIn('本色', prompt)
-                    self.assertNotIn('保留输入图对应位置的底色', prompt)
-                else:
-                    self.assertIn('保留输入图对应位置的底色', prompt)
+                self.assertEqual(prompt, M.opaque_material_prompt(material_id))
+                self.assertIn('玫红覆盖区域', prompt)
+                self.assertNotIn('白色区域', prompt)
                 self.assertNotIn('摄影表现', prompt)
                 for excluded in ('中央', '18', '图2', 'softbox', 'REFERENCE', 'COLOR POLICY'):
                     self.assertNotIn(excluded, prompt)
@@ -239,7 +237,7 @@ class Badge87Tests(unittest.TestCase):
         with patch.object(M, 'load_source', return_value=self.source()):
             lacquer = M.prepare(self.request(edit_mode='material', material={'material_id': 'transparent_lacquer'}))
             semantic = M.prepare(self.request(prompt='将选区浮雕降低，保留文字。'))
-        self.assertIn('保留底层图案、纹理', lacquer['prompt'])
+        self.assertIn('底层图案、颜色和材质完整可见', lacquer['prompt'])
         self.assertNotIn('替换旧材质微纹理', lacquer['prompt'])
         self.assertIn('将选区浮雕降低，保留文字。', semantic['prompt'])
         self.assertIn('本次未要求改变', semantic['prompt'])
@@ -284,11 +282,15 @@ class Badge87Tests(unittest.TestCase):
             request.update(apply=True, preview_token=preview['ui']['badge87_report'][0]['preview_token'])
             result = M.BadgeApp87V1().execute(json.dumps(request))
         generated = next(i for k, i in nodes if k == 'OpenAIGPTImageNodeV2')
-        self.assertIn('柔和的金属反射', generated['prompt'])
-        self.assertIn('遮罩指定', generated['prompt'])
+        self.assertIn('浅银灰色缎面金属', generated['prompt'])
+        self.assertIn('玫红覆盖区域', generated['prompt'])
         for excluded in ('unused semantic tab', '太阳能板', 'REFERENCE COLOR LOCK', 'color lock wins'):
             self.assertNotIn(excluded, generated['prompt'])
-        self.assertGreater(int((generated['model.mask'] > .5).sum()), 16)
+        self.assertNotIn('model.mask', generated)
+        self.assertIsInstance(generated['model.images.image_2'], list)
+        self.assertIn('locator', generated['model.images.image_2'][0])
+        self.assertIsInstance(generated['model.images.image_1'], list)
+        self.assertIn('intrinsic_guide', generated['model.images.image_1'][0])
         constraint = next(i for k, i in nodes if k == 'BadgeMaterialConstraintV1')
         self.assertTrue(constraint['preserve_optics'])
         self.assertEqual(constraint['material_id'], 'satin_silver')

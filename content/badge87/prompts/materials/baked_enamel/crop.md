@@ -1,0 +1,1 @@
+Match the smooth, uniform baked enamel glaze of image 3. Form a continuous, gently rounded film with broad soft highlights following the relief. Use only the original pigment colors and gradients of image 1 in each region.

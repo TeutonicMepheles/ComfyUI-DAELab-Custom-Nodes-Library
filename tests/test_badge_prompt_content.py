@@ -42,6 +42,21 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(any(r.get('template') == 'materials/rhinestone/surface' for r in report['components']))
         self.assertEqual(report['text'], prompt)
 
+    def test_opaque_local_material_prompts_cover_catalog_with_provenance(self):
+        materials = A.manifest()['materials']
+        for material_id in materials:
+            with self.subTest(material=material_id):
+                prompt = P.opaque_material_prompt(material_id)
+                report = A.describe(prompt)
+                self.assertTrue(prompt.strip())
+                self.assertTrue(any(
+                    component.get('template') == f'materials/{material_id}/opaque'
+                    for component in report['components']
+                ))
+                self.assertNotIn('{{', prompt)
+        with self.assertRaises(ValueError):
+            P.opaque_material_prompt('missing')
+
     def test_legacy_custom_reference_preserves_historical_rewriting(self):
         text = '原平面稿 原稿底色 原稿背景 偏离原稿 {{literal}}'
         self.assertEqual(A.legacy_uploaded_reference(text), '配色参考图 配色参考图底色 配色参考图背景 偏离配色参考图 {{literal}}')

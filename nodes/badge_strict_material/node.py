@@ -248,18 +248,150 @@ def _rgb_to_oklab(rgb):
     ), dim=-1)
 
 
-def _oklab_to_rgb(lab):
+def _oklab_to_linear(lab):
     lightness, a_value, b_value = lab.unbind(-1)
     l_root = lightness + 0.3963377774 * a_value + 0.2158037573 * b_value
     m_root = lightness - 0.1055613458 * a_value - 0.0638541728 * b_value
     s_root = lightness - 0.0894841775 * a_value - 1.2914855480 * b_value
     l_value, m_value, s_value = l_root.pow(3), m_root.pow(3), s_root.pow(3)
-    linear = torch.stack((
+    return torch.stack((
         4.0767416621 * l_value - 3.3077115913 * m_value + 0.2309699292 * s_value,
         -1.2684380046 * l_value + 2.6097574011 * m_value - 0.3413193965 * s_value,
         -0.0041960863 * l_value - 0.7034186147 * m_value + 1.7076147010 * s_value,
     ), dim=-1)
-    return _linear_to_srgb(linear).clamp(0.0, 1.0)
+
+
+def _oklab_to_rgb(lab):
+    return _linear_to_srgb(_oklab_to_linear(lab)).clamp(0.0, 1.0)
+
+
+def _fit_source_chroma_lightness(base_lab, target_lightness):
+    """Keep base a/b exactly while gamut-mapping candidate-driven lightness.
+
+    Constant-a/b lines leave the RGB gamut at bright or very dark lightness.
+    Search toward the known-valid base lightness and use the nearest in-gamut
+    point without borrowing any chroma from the candidate.
+    """
+    lightness = target_lightness.clamp(0.0, 1.0)
+    base_lightness = base_lab[..., :1]
+    a_value = base_lab[..., 1:2].expand_as(lightness)
+    b_value = base_lab[..., 2:3].expand_as(lightness)
+
+    def linear_at(value):
+        return _oklab_to_linear(torch.cat((value, a_value, b_value), dim=-1))
+
+    def in_gamut(linear):
+        return ((linear >= -1e-6) & (linear <= 1.0 + 1e-6)).all(dim=-1, keepdim=True)
+
+    target_linear = linear_at(lightness)
+    target_valid = in_gamut(target_linear)
+    brighter = lightness >= base_lightness
+
+    bright_low = base_lightness
+    bright_high = lightness
+    for _ in range(8):
+        middle = (bright_low + bright_high) * 0.5
+        valid = in_gamut(linear_at(middle))
+        bright_low = torch.where(valid, middle, bright_low)
+        bright_high = torch.where(valid, bright_high, middle)
+
+    dark_low = lightness
+    dark_high = base_lightness
+    for _ in range(8):
+        middle = (dark_low + dark_high) * 0.5
+        valid = in_gamut(linear_at(middle))
+        dark_low = torch.where(valid, dark_low, middle)
+        dark_high = torch.where(valid, middle, dark_high)
+
+    fitted = torch.where(brighter, bright_low, dark_high)
+    lightness = torch.where(target_valid, lightness, fitted)
+    return _linear_to_srgb(linear_at(lightness)).clamp(0.0, 1.0)
+
+
+def _fit_source_hue(base_lab, lightness):
+    """Retain source hue. Reduce chroma only where lightness leaves the RGB gamut."""
+    ab = base_lab[:, 1:]
+    lightness = lightness.clamp(0., 1.)
+    lab = torch.cat((lightness, ab), dim=-1)
+    linear = _oklab_to_linear(lab)
+    outside = ((linear < -1e-6) | (linear > 1.000001)).any(-1)
+    if outside.any():
+        target, pigment = lightness[outside], ab[outside]
+        low, high = torch.zeros_like(target), torch.ones_like(target)
+        for _ in range(10):
+            scale = (high + low) * .5
+            rgb = _oklab_to_linear(torch.cat((target, pigment * scale), dim=-1))
+            valid = ((rgb >= 0) & (rgb <= 1)).all(-1, keepdim=True)
+            low = torch.where(valid, scale, low)
+            high = torch.where(valid, high, scale)
+        linear[outside] = _oklab_to_linear(torch.cat((target, pigment * low), dim=-1))
+    return _linear_to_srgb(linear).clamp(0., 1.)
+
+
+def _local_material_optics(base, base_lab, candidate_lab, mask, material_id, *, crop_optics=False):
+    """Anchor exposure to each source, using only selected candidate samples."""
+    corrected = base.clone()
+    for index, selected in enumerate(mask):
+        if not selected.any():
+            continue
+        source = base_lab[index][selected]
+        body = source[:, :1]
+        model = candidate_lab[index][selected][:, :1]
+        delta = model - body
+        # Mask-normalized broad exposure follows gradients without importing
+        # shadows or highlights from neighbouring trim or holes in the mask.
+        radius = max(3, round(min(selected.shape) / 70))
+        fields = torch.zeros((*selected.shape, 2), device=base.device, dtype=base.dtype)
+        fields[selected] = torch.cat((delta, torch.ones_like(delta)), dim=-1)
+        smooth = cv2.boxFilter(fields.cpu().numpy(), -1, (2 * radius + 1,) * 2)
+        local = torch.from_numpy(smooth).to(base.device)[selected]
+        bias = .55 * delta.median() + .45 * local[:, :1] / local[:, 1:].clamp_min(1e-7)
+        # Ivory surfaces have little headroom. Keep dark facet contrast and
+        # taper the lift towards white instead of clipping specular highlights.
+        mid = model.median()
+        gain = torch.where(bias < 0, (1 - model) / (1 - mid).clamp_min(.01),
+                           model / mid.clamp_min(.01)).clamp(0., 1.)
+        ivory = ((body - .8) / .15).clamp(0., 1.)
+        delta = delta - bias.clamp(-.09, .09) * gain * (1 - .65 * ivory)
+        if material_id == "transparent_lacquer":
+            gloss = .65 * delta.clamp(0., .24)
+            if crop_optics:
+                # A pale substrate cannot become much brighter. Retain the
+                # model's relative refraction and narrow inner contact shadows.
+                distance = cv2.distanceTransform(selected.cpu().numpy().astype(np.uint8), cv2.DIST_L2, 5)
+                edge = torch.from_numpy(distance).to(body.device)[selected][:, None]
+                inner = torch.exp(-edge / max(2., radius * .25))
+                relative = (model - mid) - .5 * (body - body.median())
+                shadow = (.25 * ivory + .35 * inner) * relative.clamp(-.20, 0.)
+                gloss = torch.maximum(gloss, .42 * ivory * relative.clamp(0., .18)) + shadow
+                if body.median() > .90 and min(selected.shape) > 1 and not selected.all():
+                    # Near white, the candidate's diffuse exposure makes room for
+                    # curved reflections. Use only the inner slope of the mask.
+                    smooth = cv2.GaussianBlur(distance, (0, 0), 1.5)
+                    dy, dx = np.gradient(smooth)
+                    direction = torch.from_numpy(.6 * dx + .8 * dy).to(body.device)[selected][:, None]
+                    roll = torch.exp(-((edge - 3.2) / 2.4).square())
+                    bias = (model - body).median()
+                    residual = (model - body - bias).clamp(-.16, .12)
+                    rim = roll * (.08 * direction - .025) - .04 * torch.exp(-edge / 2)
+                    # A uniform exposure shift alone is not evidence of a coating.
+                    contrast = (residual.std(unbiased=False) / .025).clamp(0., 1.)
+                    coat = .8 * residual + .65 * bias.clamp(-.08, 0.) + .8 * rim
+                    gloss = torch.lerp(gloss, coat, contrast * ((body - .84) / .09).clamp(0., 1.))
+            delta = gloss
+        else:
+            depth = .25 + .45 * ivory
+            delta = torch.where(delta < 0, depth * torch.tanh(delta / depth), delta)
+        light = body + delta
+        if crop_optics and material_id == "baked_enamel" and (model - body).std(unbiased=False) > .005:
+            from .optical_transfer import enamel_response
+            source, light = enamel_response(source, light, selected)
+        if (crop_optics and material_id == "glitter" and body.median() > .90
+                and (model - body).std(unbiased=False) > .005):
+            from .optical_transfer import pale_glitter_response
+            light = pale_glitter_response(body, light, selected)
+        corrected[index][selected] = _fit_source_hue(source, light)
+    return corrected
 
 
 def _box_blur(value, radius=8):
@@ -690,6 +822,8 @@ class BadgeMaterialConstraintV1:
             "preserve_optics": ("BOOLEAN", {"default": False}),
             "preserve_base_lightness": ("BOOLEAN", {"default": False}),
             "intrinsic_optics_fallback": ("BOOLEAN", {"default": False}),
+            "source_hue_optics": ("BOOLEAN", {"default": False, "advanced": True}),
+            "material_crop_xywh": ("STRING", {"default": "", "advanced": True}),
         }}
 
     def constrain(
@@ -715,6 +849,8 @@ class BadgeMaterialConstraintV1:
         preserve_optics=False,
         preserve_base_lightness=False,
         intrinsic_optics_fallback=False,
+        source_hue_optics=False,
+        material_crop_xywh="",
     ):
         base = _image_float(base_image, "base_image")
         candidate_invalid = not isinstance(candidate_image, torch.Tensor) or not torch.isfinite(candidate_image).all().item()
@@ -732,6 +868,7 @@ class BadgeMaterialConstraintV1:
         if height_value.shape[1:] != (height, width) or mask.shape[1:] != (height, width):
             raise ValueError("base, flat, height, and region mask canvases must match.")
 
+        dark_pixel_threshold = 64 / 255 if material_id in {"satin_gold", "satin_silver"} else .03
         optical_rejection = None
         if (
             preserve_optics and intrinsic_optics_fallback and deterministic_fallback
@@ -739,7 +876,7 @@ class BadgeMaterialConstraintV1:
         ):
             selected = candidate[mask]
             difference = (selected - base[mask]).abs().amax(dim=-1)
-            mostly_black = (selected.amax(dim=-1) < .03).float().mean() > .5
+            mostly_black = (selected.amax(dim=-1) < dark_pixel_threshold).float().mean() > .5
             too_weak = difference.mean() < minimum_visible_mean or torch.quantile(difference, .95) < minimum_visible_p95
             if candidate_invalid:
                 optical_rejection = "candidate_invalid"
@@ -754,9 +891,12 @@ class BadgeMaterialConstraintV1:
             if candidate_invalid:
                 raise ValueError("Optical material candidate contains invalid pixels.")
             if color_policy == 'material_intrinsic' and mask.any():
-                selected_black = (candidate.amax(dim=-1)[mask] < .03).float().mean()
+                selected_black = (candidate.amax(dim=-1)[mask] < dark_pixel_threshold).float().mean()
                 if selected_black > .5:
                     raise ValueError('金银材质生成异常：大部分选区变成黑色，已停止合成，请重新生成。')
+            if material_crop_xywh:
+                from .optical_transfer import register
+                candidate, registration = register(base, candidate, mask, material_crop_xywh)
             # Preserve broad reflections and transmission, not only high-frequency residuals.
             # Chroma correction is an image-space approximation, not albedo recovery.
             base_lab = _rgb_to_oklab(base)
@@ -767,7 +907,11 @@ class BadgeMaterialConstraintV1:
                 intrinsic_lab = _rgb_to_oklab(_parse_hex(intrinsic_color_hex, device=base.device).view(1, 1, 1, 3))
                 base_lab[..., 1:] = intrinsic_lab[..., 1:]
             candidate_lab = _rgb_to_oklab(candidate)
-            if preserve_base_lightness and color_policy == "preserve":
+            if material_crop_xywh and color_policy == "material_intrinsic":
+                from .optical_transfer import metal_lightness
+                candidate_lab = metal_lightness(base_lab, candidate_lab, mask, intrinsic_lab, material_id)
+            local_hue = source_hue_optics and color_policy == "preserve"
+            if not local_hue and preserve_base_lightness and color_policy == "preserve":
                 # Remove only the common exposure shift inside each mask. Retain
                 # local highlight/shadow variation and the model's actual texture.
                 candidate_lab = candidate_lab.clone()
@@ -776,12 +920,14 @@ class BadgeMaterialConstraintV1:
                     if selected_mask.any():
                         shift = (candidate_lab[batch_index, ..., 0] - base_lab[batch_index, ..., 0])[selected_mask].median()
                         candidate_lab[batch_index, ..., 0] -= shift
-            if material_id == "transparent_lacquer" and color_policy == "preserve":
-                # A clear coating adds reflected light over the substrate.
-                # Keep its existing relief and pigment under the reflection.
+            if not local_hue and material_id == "transparent_lacquer" and color_policy == "preserve":
+                # A clear coating adds highlight energy over the original
+                # substrate; pigment itself still comes only from the base.
                 gloss = (candidate_lab[..., :1] - base_lab[..., :1]).clamp(0, .24)
-                candidate_lab = torch.cat((base_lab[..., :1] + .65 * gloss,
-                                           base_lab[..., 1:] * (1 - gloss)), dim=-1)
+                candidate_lab = torch.cat(
+                    (base_lab[..., :1] + .65 * gloss, base_lab[..., 1:]),
+                    dim=-1,
+                )
             chroma_delta = candidate_lab[..., 1:] - base_lab[..., 1:]
             radius = torch.linalg.vector_norm(chroma_delta, dim=-1, keepdim=True).clamp_min(1e-6)
             # Metals should desaturate at bright reflections relative to their
@@ -792,8 +938,15 @@ class BadgeMaterialConstraintV1:
             else:
                 highlight = ((candidate_lab[..., :1] - base_lab[..., :1] - .05) / .25).clamp(0, 1)
                 limit = .035 + .065 * highlight
-            corrected_chroma = base_lab[..., 1:] + chroma_delta * (limit / radius).clamp(max=1)
-            corrected = _oklab_to_rgb(torch.cat((candidate_lab[..., :1], corrected_chroma), dim=-1))
+            if color_policy == "material_intrinsic":
+                corrected_chroma = base_lab[..., 1:] + chroma_delta * (limit / radius).clamp(max=1)
+                corrected = _oklab_to_rgb(torch.cat((candidate_lab[..., :1], corrected_chroma), dim=-1))
+            else:
+                if local_hue:
+                    corrected = _local_material_optics(base, base_lab, candidate_lab, mask, material_id,
+                                                       crop_optics=bool(material_crop_xywh))
+                else:
+                    corrected = _fit_source_chroma_lightness(base_lab, candidate_lab[..., :1])
             output = torch.where(mask.unsqueeze(-1), corrected, base)
             # An unchanged candidate remains unchanged; do not synthesize substitute texture.
             if color_policy == "preserve":
@@ -806,11 +959,13 @@ class BadgeMaterialConstraintV1:
             light_error = (candidate_lab[..., 0] - base_lab[..., 0]).abs()[mask]
             median_light = float(light_error.median()) if light_error.numel() else 0.
             report = {"output_source": "gpt_candidate_color_corrected", "color_policy": color_policy,
-                "processing": "preserve_optics", "material_id": material_id,
+                "processing": "source_hue_optics" if local_hue else "preserve_optics", "material_id": material_id,
                 "outside_max_abs_diff": 0., "mean_chroma_error": mean_error,
                 "output_changed_pixel_ratio": float((selected >= 2/255).float().mean()) if selected.numel() else 0.,
                 "output_visible_mean": float(selected.mean()) if selected.numel() else 0.,
                 "accepted": True, "fallback": False}
+            if material_crop_xywh:
+                report.update(crop_xywh=material_crop_xywh, registration=registration)
             return output, mask.float(), True, mean_error, p95_error, median_light, 0., json.dumps(report)
 
         # Protect the one-pixel inner mask boundary plus artwork/height jumps and text-like line edges.

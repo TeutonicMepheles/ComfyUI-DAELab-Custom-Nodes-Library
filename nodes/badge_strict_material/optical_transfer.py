@@ -59,6 +59,68 @@ def _align(source, candidate, mask):
     return np.clip(aligned, 0., 1.), 'aligned'
 
 
+def _feature_alignment(source, candidate, mask):
+    """Estimate a bounded similarity from distributed protected landmarks."""
+    if not hasattr(cv2, 'SIFT_create'):
+        return None
+    h, w = mask.shape
+    scale = min(1., 1280 / max(h, w))
+    size = round(w * scale), round(h * scale)
+    detector = cv2.SIFT_create(nfeatures=3000)
+
+    def describe(image, support=None):
+        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+        return detector.detectAndCompute(np.uint8(np.clip(gray * 255, 0, 255)), support)
+
+    support = cv2.resize(np.uint8(~mask) * 255, size, interpolation=cv2.INTER_NEAREST)
+    fixed, a = describe(source, support)
+    moving, b = describe(candidate)
+    if a is None or b is None or min(len(a), len(b)) < 12:
+        return None
+    pairs = [p for p, q in cv2.BFMatcher().knnMatch(a, b, k=2) if p.distance < .7 * q.distance]
+    if len(pairs) < 12:
+        return None
+    src = np.float32([fixed[p.queryIdx].pt for p in pairs])
+    dst = np.float32([moving[p.trainIdx].pt for p in pairs])
+    matrix, keep = cv2.estimateAffinePartial2D(src, dst, ransacReprojThreshold=2.5)
+    if matrix is None or keep.sum() < max(12, .55 * len(pairs)):
+        return None
+    points = src[keep.ravel() > 0]
+    if cv2.contourArea(cv2.convexHull(points)) < .03 * size[0] * size[1]:
+        return None
+    matrix[:, 2] /= scale
+    if (not .75 <= matrix[0, 0] <= 1.25 or abs(matrix[0, 1]) > .08
+            or np.abs(matrix[:, 2]).max() > .25 * max(h, w)):
+        return None
+    bounds = cv2.transform(cv2.convexHull(cv2.findNonZero(np.uint8(mask))), matrix)
+    if (bounds < 0).any() or (bounds >= (w, h)).any():
+        return None
+    return cv2.warpAffine(candidate, matrix, (w, h),
+                          flags=cv2.INTER_LANCZOS4 | cv2.WARP_INVERSE_MAP).clip(0, 1)
+
+
+def _verified_alignment(source, candidate, mask):
+    if not mask.any():
+        return candidate, 'empty'
+    if mask.all():
+        raise ValueError('材质选区外没有可用于对齐的底图，请缩小选区。')
+    ring = (cv2.dilate(np.uint8(mask), np.ones((25, 25), np.uint8)) > 0) & ~mask
+
+    def error(image):
+        delta = np.abs(image - source).mean(axis=2)
+        return max(delta[~mask].mean() / .075, delta[ring].mean() / .12)
+
+    aligned, status = _align(source, candidate, mask)
+    score = error(aligned)
+    if score <= (.35 if status in ('out_of_range', 'unresolved') else 1.):
+        return aligned, status if status == 'aligned' else 'identity_verified'
+    recovered = _feature_alignment(source, candidate, mask)
+    if recovered is not None and error(recovered) <= min(1., .65 * score):
+        return recovered, 'feature_aligned'
+    raise ValueError(f'材质候选图与底图无法可靠对齐（{status}），已停止合成，请检查候选图。')
+
+
 def register(base, candidate, mask, crop):
     x, y, w, h = [int(v) for v in crop.split(',')]
     if min(x, y) < 0 or min(w, h) < 1 or x + w > base.shape[2] or y + h > base.shape[1]:
@@ -70,7 +132,7 @@ def register(base, candidate, mask, crop):
     statuses = []
     arrays = [v[region].detach().cpu().numpy() for v in (base, candidate, mask)]
     for index, frame in enumerate(zip(*arrays)):
-        image, status = _align(*frame)
+        image, status = _verified_alignment(*frame)
         statuses.append(status)
         result[region][index] = torch.from_numpy(image).to(base.device)
     return result, statuses
@@ -90,6 +152,13 @@ def metal_lightness(source_lab, model_lab, mask, intrinsic_lab, material_id):
         else:
             metal = (b > .025) & (a > -.025) & (a < .075)
         trusted = metal & (light > .43) & (light < .985)
+        # Exclude sharp internal contours from both illumination and grain.
+        field = model_lab[index, ..., 0].detach().cpu().numpy()
+        kernel = np.ones((3, 3), np.uint8)
+        contrast = cv2.dilate(field, kernel) - cv2.erode(field, kernel)
+        interior = cv2.erode(selected.cpu().numpy().astype(np.uint8), kernel)
+        contour = torch.from_numpy((contrast > .2) & (interior > 0)).to(lab.device)
+        trusted = trusted & ~contour[selected]
         if trusted.float().mean() < .15:
             raise ValueError('Insufficient material response in the selected area.')
         center = light[trusted].median()

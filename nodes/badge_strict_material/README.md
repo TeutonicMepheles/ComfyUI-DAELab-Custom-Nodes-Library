@@ -33,3 +33,5 @@ broad dark patches. Clear lacquer adds reflections and inner contact shadows. Go
 silver transfer trusted metal samples and retain relief from the source. This
 is an image-space approximation. Callers without either input retain their
 existing processing. See [the local executor](../badge_app_87/README.md).
+
+Local material crops verify the protected context and selection perimeter after registration. If agreement is poor, a bounded SIFT/RANSAC similarity fit must reduce the normalized error by at least 35% and pass both thresholds. Unverified crops stop before transfer. Satin metals exclude high-contrast interior contours from reflection and grain samples.

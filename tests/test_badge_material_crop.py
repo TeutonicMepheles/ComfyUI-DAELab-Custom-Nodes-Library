@@ -228,6 +228,40 @@ class MaterialCropTests(unittest.TestCase):
         self.assertLess(out[0, 10, 30].mean(), base[0, 10, 30].mean() - .04)
         self.assertGreater(out[0, 16, 30].mean(), base[0, 16, 30].mean())
 
+    def test_recover_reduced_crop_when_ecc_rejects_it(self):
+        base = np.random.default_rng(130).random((384, 384, 3), dtype=np.float32)
+        base = cv2.GaussianBlur(base, (0, 0), 1.)
+        mask = np.zeros(base.shape[:2], bool)
+        mask[120:260, 100:285] = True
+        raw = base.copy()
+        raw[mask] = (.82, .68, .39)
+        raw = cv2.warpAffine(raw, np.float32([[.86, 0, 0], [0, .86, 0]]), (384, 384))
+        with patch.object(transfer, '_align', return_value=(raw, 'out_of_range')):
+            aligned, status = transfer._verified_alignment(base, raw, mask)
+        self.assertEqual(status, 'feature_aligned')
+        self.assertLess(np.abs(aligned[125:255, 105:280] - (.82, .68, .39)).mean(), .01)
+
+    def test_reject_local_mismatch_even_when_global_difference_is_small(self):
+        base = torch.zeros(1, 256, 256, 3)
+        raw = base.clone()
+        raw[:, 92:164, 92:164] = 1.
+        mask = torch.zeros(1, 256, 256, dtype=torch.bool)
+        mask[:, 104:152, 104:152] = True
+        with self.assertRaisesRegex(ValueError, 'flat_context'):
+            transfer.register(base, raw, mask, '0,0,256,256')
+        with self.assertRaises(ValueError):
+            transfer.register(base, raw, torch.ones_like(mask), '0,0,256,256')
+
+    def test_thin_embossed_line_does_not_transfer_to_metal(self):
+        selected = torch.ones(1, 64, 64, dtype=torch.bool)
+        base = torch.tensor([.6, 0., 0.]).expand(1, 64, 64, 3)
+        for material, b in [('satin_gold', .08), ('satin_silver', 0.)]:
+            anchor = torch.tensor([.7, 0., b])
+            raw = anchor.expand_as(base).clone()
+            raw[:, :, 32, 0] = .96
+            result = transfer.metal_lightness(base, raw, selected, anchor, material)
+            self.assertLess(float(result[..., 0].std()), .001)
+
     def test_large_zoom_needs_nearly_uniform_scale_and_strong_context_agreement(self):
         rng = np.random.default_rng(1234)
         image = rng.random((256, 256, 3), dtype=np.float32)

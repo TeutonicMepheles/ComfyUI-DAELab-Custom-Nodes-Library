@@ -29,7 +29,7 @@ import { readHierarchyState, itemValue } from './badge_app_layout_model.mjs?v=20
 import { normalizeImageSelection, buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
 import { previewPixels } from './badge_build_preview_model.mjs';
 import { attachMaterialStrip } from './badge_material_strip.mjs?v=20260917-target87-1';
-import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=20261119-height-list';
+import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=shared-picker-1214';
 import { attachReferenceResize } from './badge_reference_resize.mjs?v=20261202-preview-resize';
 import { previewHeightSetting } from './preview_resize.mjs';
 import { createHeightBoard } from './badge_height_board.mjs?v=20261119-height-list';
@@ -416,13 +416,16 @@ function mount(graph, root, tabId = 'build') {
         } catch (error) { mapError = error?.message || badgeText("build_prototype.text_030"); }
         finally { if (live() && job === mapJob) { mapBusy = false; update(); } }
     }
-    const colorPicker = attachBadgeColorPicker(root,canvas,()=>{referenceOpen=true;state.view='original';mapShown=true;update();},e=>{
-        if(!selectionPixels())return null;
-        const r=canvas.getBoundingClientRect(),scale=Math.min(r.width/canvas.width,r.height/canvas.height);
-        const x=Math.floor((e.clientX-r.left-(r.width-canvas.width*scale)/2)/scale),y=Math.floor((e.clientY-r.top-(r.height-canvas.height*scale)/2)/scale);
-        if(x<0||y<0||x>=canvas.width||y>=canvas.height)return null;
-        const i=(y*canvas.width+x)*4;return '#'+[...selectionPixels().data.slice(i,i+3)].map(v=>v.toString(16).padStart(2,'0')).join('');
-    },live);
+    const colorPicker = attachBadgeColorPicker(root,canvas,{
+        live, reference:frame,
+        canSample:()=>Boolean(selectionPixels()),
+        prepareSource() {
+            referenceOpen = true;
+            state.view = 'original';
+            mapShown = true;
+            update();
+        },
+    });
     const sectionButtons = {};
     const features = local ? [] : [
         ['background', badgeText('build_prototype.text_031')],
@@ -1177,12 +1180,6 @@ app.registerExtension({ name: 'DAELAB.BadgeBuildPrototype', setup() {
     .badge-build-base-prompt :is(summary,textarea):focus-visible {outline:2px solid #80bfff;outline-offset:2px;border-radius:4px;}
     .badge-build-base-prompt textarea {display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border:1px solid #52606b;border-radius:6px;background:#242b31;color:#e4edf4;resize:vertical;font:inherit;font-weight:normal;}
     .badge-function-tip {display:block!important;flex:1 1 100%;width:100%;min-width:0;box-sizing:border-box;border-left:3px solid #62a7d7;border-radius:4px;background:#223039;padding:10px 12px!important;color:#cde3f3!important;font-size:13px!important;font-weight:normal!important;}
-    .badge-color-popup {position:fixed;z-index:100000;width:260px;padding:12px;border:1px solid #647885;border-radius:8px;background:#202a31;color:#e5edf4;box-shadow:0 8px 30px #0008;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;}
-    .badge-color-popup[hidden] {display:none;}
-    .badge-color-popup canvas {display:block;width:240px;height:130px;margin:8px 0;cursor:crosshair;}
-    .badge-color-popup label:not(.cnl-value-slider) {display:flex;align-items:center;gap:8px;margin:6px 0;}
-    .badge-color-popup input {min-width:0;flex:1;background:#303d47;color:white;}
-    .badge-color-popup button {padding:5px 8px;margin:4px 4px 0 0;background:#315d7b;color:white;border:1px solid #6990ab;border-radius:4px;cursor:pointer;}
     .badge-build-bar,.badge-build-sections {display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:4px 0;}
     .badge-build-upload-bar {flex-wrap:nowrap;}
     .badge-build-upload-bar > [role="tablist"] {display:flex;gap:4px;flex:none;}

@@ -19,6 +19,29 @@ class LocalQwenTests(unittest.IsolatedAsyncioTestCase):
   self.assertEqual(response.status,409);handler.assert_not_awaited()
   await q.gpu_middleware(SimpleNamespace(method='POST',path='/prompt'),handler)
   handler.assert_awaited_once()
+ async def test_secondary_port_works_only_when_primary_is_idle_or_closed(self):
+  q._server.port=8188
+  with patch.object(q.aiohttp,'ClientSession') as client:
+   client.return_value.__aenter__.return_value=client.return_value
+   call=client.return_value.get
+   call.side_effect=q.aiohttp.ClientConnectorError(None,ConnectionRefusedError())
+   await q.check_primary_queue()
+   call.side_effect=asyncio.TimeoutError()
+   with self.assertRaisesRegex(ValueError,'无法确认'):await q.check_primary_queue()
+   call.side_effect=None
+   response=call.return_value.__aenter__.return_value
+   response.status=200
+   response.json=AsyncMock(return_value={})
+   with self.assertRaisesRegex(ValueError,'无法确认'):await q.check_primary_queue()
+   response.json.return_value={'queue_running':[1],'queue_pending':[]}
+   with self.assertRaisesRegex(ValueError,'正在'):await q.check_primary_queue()
+   response.json.return_value={'queue_running':[],'queue_pending':[]}
+   await q.check_primary_queue()
+ def test_only_complete_final_text(self):
+  self.assertEqual(q.final_text('早期输出</think>\n\n茶壶。<|im_end|>'),'茶壶。')
+  self.assertEqual(q.final_text('一\n二'),'一\n二')
+  for raw in [None, '<think>未结束', '未完成</think>', '未知<|token|>']:
+   self.assertFalse(q.final_text(raw))
  async def test_busy_queue_never_calls_model(self):
   q._server.prompt_queue.get_current_queue=lambda:([1],[])
   with patch.object(q,'request',AsyncMock()) as request:

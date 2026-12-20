@@ -4,6 +4,7 @@ import asyncio
 import re
 from pathlib import Path
 import aiohttp
+from . import cloud_queue
 from .pricing import DEEPSEEK_RATES
 from .transport import TransportError
 
@@ -89,6 +90,9 @@ def normalize_response(body):
 
 class DeepSeekTransport:
     async def create(self, snapshot, instructions, auth):
+        if cloud_queue() is not None:
+            # Both canvas and table reserve capacity before dispatching.
+            return await self._create(snapshot, instructions, auth)
         async with _request_lock:
             return await self._create(snapshot, instructions, auth)
 

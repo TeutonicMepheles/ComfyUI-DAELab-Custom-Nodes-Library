@@ -3,8 +3,8 @@
 Reads the same arbitration file ``user/daelab/coexistence.json`` as Creative
 Studio. When the file authorizes this package, CNL yields every contested
 registration whose owner is not ``cnl``; anything outside the contested surface
-is always registered. Without the file — or without authorisation — CNL
-registers everything exactly as it did before coexistence.
+is always registered. Matching Studio and CNL archives also carry a built-in
+profile. A standalone library retains all its registrations.
 
 The validation rules below mirror Creative Studio's
 ``backend/integrations/comfyui/coexistence.py`` so that a malformed arbitration
@@ -170,17 +170,19 @@ def yielded_items(arbitration: dict) -> dict:
 
 
 def resolve_yield(user_directory=None) -> dict | None:
-    """Compute what CNL must yield, or ``None`` to register everything.
-
-    ``None`` means either the arbitration file is absent or it does not
-    authorise CNL. A present-but-invalid file raises ``ValueError`` (fail
-    closed). Pure and deterministic: the package ``__init__`` calls it once and
-    shares the result with the storyboard sub-package and the frontend route.
-    """
+    """Resolve host ownership. An explicit directory validates a profile offline."""
     if user_directory is None:
         import folder_paths
+        from .model_access.paired_install import STUDIO, active_packages, paired_profile
+        packages = active_packages(folder_paths.get_folder_paths("custom_nodes"))
+        if not packages[STUDIO]:
+            return None
         user_directory = folder_paths.get_user_directory()
-    arbitration = load_arbitration(user_directory)
+        arbitration = load_arbitration(user_directory)
+        if arbitration is None:
+            arbitration = paired_profile(packages, Path(__file__).parent)
+    else:
+        arbitration = load_arbitration(user_directory)
     if arbitration is None:
         return None
     errors = validate_arbitration(arbitration)
@@ -189,7 +191,7 @@ def resolve_yield(user_directory=None) -> dict | None:
     return yielded_items(arbitration) if cnl_authorized(arbitration) else None
 
 
-def register_frontend_yield_route(yield_state=None):
+def register_frontend_yield_route(yield_state=...):
     """Serve the yielded-extension names to the frontend as an ES module.
 
     ``yield_state`` is the precomputed result of ``resolve_yield`` captured at
@@ -209,7 +211,7 @@ def register_frontend_yield_route(yield_state=None):
         return
 
     def _handler(request):
-        state = yield_state if yield_state is not None else resolve_yield()
+        state = resolve_yield() if yield_state is ... else yield_state
         names = sorted(state["extensions"]) if state else []
         body = "export const YIELDED_EXTENSIONS = " + json.dumps(names) + ";\n"
         body += "export const YIELD_GENERATION = " + json.dumps(bool(state and state["generation"])) + ";\n"

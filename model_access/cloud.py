@@ -17,6 +17,39 @@ _SUPPORT = {
     'DAELAB.Badge87AuxiliaryImageV1', 'DAELAB.Badge87MaterialDiagnosticsV1',
 }
 
+# The table adapters construct exactly one Partner node per row. A normal
+# JSON submission cannot claim their in-process marker or a Studio lease.
+_TABLE_PARTNERS = {
+    IMAGE_NODE, 'ByteDance2TextToVideoNode', 'ByteDance2FirstLastFrameNode',
+    'ByteDance2ReferenceNodeV2', 'MinimaxHailuo03TextToVideoNode',
+    'MinimaxHailuo03FirstLastFrameNode', 'MinimaxHailuo03ReferenceNode',
+}
+_TABLE_SUPPORT = {'LoadImage', 'LoadVideo', 'LoadAudio', 'SaveImage', 'SaveVideo'}
+
+
+class _TableMedia(dict):
+    """A native table prompt already validated by the CNL adapter."""
+
+
+def table_metadata(graph, metadata):
+    if not isinstance(graph, dict) or not isinstance(metadata, dict):
+        return None
+    kinds = [node.get('class_type') if isinstance(node, dict) else None for node in graph.values()]
+    if not all(isinstance(kind, str) for kind in kinds):
+        return None
+    if (sum(kind in _TABLE_PARTNERS for kind in kinds) == 1
+            and all(kind in _TABLE_PARTNERS or kind in _TABLE_SUPPORT for kind in kinds)):
+        return _TableMedia(metadata)
+    return None
+
+
+def native_requirements(graph, metadata):
+    if isinstance(metadata, _TableMedia) and table_metadata(graph, metadata) is not None:
+        return 1, True
+    info = metadata.get('extra_pnginfo') if isinstance(metadata, dict) else None
+    workflow = info.get('workflow') if isinstance(info, dict) else None
+    return cloud_requirements(graph, workflow.get('extra', {}) if isinstance(workflow, dict) else {})
+
 
 def cloud_requirements(graph, extra):
     """Return (API width, cloud only). Mixed graphs also need local admission."""

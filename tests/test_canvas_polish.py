@@ -38,6 +38,34 @@ class CanvasTests(unittest.IsolatedAsyncioTestCase):
                 await canvas.polish(self.p)
             self.assertEqual(call.await_count, 1)
 
+    async def test_shared_capacity_holds_identity_before_cloud_dispatch(self):
+        from types import SimpleNamespace
+        permits = asyncio.Semaphore(2)
+        queue = SimpleNamespace(direct_cloud=lambda: permits)
+        ready, finish = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def fake(*args):
+            calls.append(args[1]['inputText'])
+            if len(calls) == 2:
+                ready.set()
+            await finish.wait()
+            return {'status':'completed','output':[{'content':[{'text':'ok'}]}],'usage':{}}, {}
+
+        jobs = [dict(self.p, requestId='request-%010d' % i, source=str(i)) for i in range(3)]
+        with patch.object(canvas, 'cloud_queue', return_value=queue), patch.object(deepseek, 'cloud_queue', return_value=queue), \
+                patch.object(deepseek.DeepSeekTransport, '_create', fake):
+            async with canvas._busy:
+                batch = asyncio.gather(*(canvas.polish(j) for j in jobs))
+                await asyncio.wait_for(ready.wait(), 1)
+                self.assertEqual(len(calls), 2)
+                with self.assertRaisesRegex(ValueError, '重复提交'):
+                    await canvas.polish(jobs[-1])
+                finish.set()
+                self.assertEqual(len(await batch), 3)
+                self.assertEqual(len(set(calls)), 3)
+                self.assertFalse(permits.locked())
+
     async def test_shared_transport_serial(self):
         active = peak = 0
         async def fake(*args):

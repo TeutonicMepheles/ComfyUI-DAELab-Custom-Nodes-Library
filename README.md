@@ -112,11 +112,17 @@ DAELab 维护的 ComfyUI 自定义节点库。
 - `comfyui-sam3` 是 SAM3 Collector 的可选软依赖；不使用 SAM3 节点时，不影响提示词、Config、Polygon Mask 或 App Mode Load Image。
 - 完整展厅工作流中的 OpenAI、RMBG、SAM3 等生成或分割节点仍需各自的 Custom Nodes、模型、API 凭证及网络条件，这些不属于本库配置节点本身的运行依赖。
 
-## 与 Creative Studio 共用云端队列
+## 云端并发与部署
 
-新版 Creative Studio 在宿主启用 `user/daelab/cloud-concurrency.json` 后读取本库的 `model_access/cloud.py`。徽章、展厅和局部编辑的独立云端请求共用上限。含本地模型或未知节点的图仍走本地准入。未安装对应 Studio 或配置关闭时保留宿主调度。
+本库可单独运行。已能运行工作流的机器更新 `custom_nodes/ComfyUI-DAELab-Custom-Nodes-Library` 后重启后端、刷新页面即可。并发功能无需额外依赖或配置文件，登录、模型、素材和工作流节点仍需按原要求准备。
 
-在同一个 ComfyUI 窗口内可切换工作流继续提交。生成期间保留原标签页，返回时查看对应任务的结果。若未取得回执，请先检查原生队列和历史记录，避免重复付费。
+已在 ComfyUI 0.49.0 的默认并发设置下验证。徽章、展厅、局部编辑、表格媒体和云端提示词任务共用每个后端进程 10 个云端请求名额。一个请求返回多张图占一个名额，独立分支按请求数占用。本地模型和未识别的图一次运行一个。服务商和账户还可能限流。
+
+同时安装 `ComfyUI-DAELab-Creative-Studio` 时，请同步更新两包，保留标准目录名且各启用一份。配套包自动分配节点和路由，Studio 负责创作画布、表格及提示词，本库保留徽章和展厅。两包合计仍为 10。已有显式仲裁文件在共存时优先使用。旧版 Canvas 同装见[三包共存说明](docs/canvas-studio-coexistence/README.md)。
+
+在当前后端打开 `/daelab/cloud-concurrency`，核对 `enabled`、`plugins` 和 `limit`。如需关闭，在 `user/daelab/cloud-concurrency.json` 写入 `{"version":1,"enabled":false}` 后重启，删除文件恢复默认。宿主能力不足、配置无效或宿主并发非默认值时保留宿主调度，原因见 `reason`。
+
+在同一个 ComfyUI 窗口内可切换工作流继续提交。生成期间保留原标签页，返回时查看对应结果。原生队列取消云端任务只确认本机停止等待。服务商可能仍在运行或计费。后端重启会清空内存队列，请先核对历史、输出和原任务回执，避免重复付费。
 
 ## 测试
 

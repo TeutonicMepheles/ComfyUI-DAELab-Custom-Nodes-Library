@@ -1,8 +1,7 @@
 from .coexistence import resolve_yield, register_frontend_yield_route
 
-# Resolve the three-package coexistence yield once, before any node or route is
-# registered. ``None`` means "register everything as before" (no arbitration file
-# or CNL not authorised); a malformed arbitration file fails closed here.
+# Resolve ownership before registering any nodes or routes. Standalone
+# installations keep their own registrations, including after Studio removal.
 _yield = resolve_yield()
 
 from .nodes.boolean_list import (
@@ -81,10 +80,6 @@ from .nodes.bbox_prompt_reroute import (
     NODE_CLASS_MAPPINGS as BBOX_REROUTE_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS as BBOX_REROUTE_DISPLAY_NAME_MAPPINGS,
 )
-from .nodes.sam3_complex_collector import (
-    NODE_CLASS_MAPPINGS as SAM3_COMPLEX_COLLECTOR_CLASS_MAPPINGS,
-    NODE_DISPLAY_NAME_MAPPINGS as SAM3_COMPLEX_COLLECTOR_DISPLAY_NAME_MAPPINGS,
-)
 from .nodes.polygon_mask import (
     NODE_CLASS_MAPPINGS as SIMPLE_POLYGON_MASK_CLASS_MAPPINGS,
     NODE_DISPLAY_NAME_MAPPINGS as SIMPLE_POLYGON_MASK_DISPLAY_NAME_MAPPINGS,
@@ -120,7 +115,6 @@ NODE_CLASS_MAPPINGS.update(BADGE_HEIGHT_STRUCTURE_CLASS_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(RMBG_CONFIG_CLASS_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(APP_MODE_LOAD_IMAGE_CLASS_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(BBOX_REROUTE_CLASS_MAPPINGS)
-NODE_CLASS_MAPPINGS.update(SAM3_COMPLEX_COLLECTOR_CLASS_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(SIMPLE_POLYGON_MASK_CLASS_MAPPINGS)
 
 NODE_DISPLAY_NAME_MAPPINGS = dict(BADGE87_NAMES)
@@ -144,12 +138,12 @@ NODE_DISPLAY_NAME_MAPPINGS.update(BADGE_HEIGHT_STRUCTURE_DISPLAY_NAME_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(RMBG_CONFIG_DISPLAY_NAME_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(APP_MODE_LOAD_IMAGE_DISPLAY_NAME_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(BBOX_REROUTE_DISPLAY_NAME_MAPPINGS)
-NODE_DISPLAY_NAME_MAPPINGS.update(SAM3_COMPLEX_COLLECTOR_DISPLAY_NAME_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(SIMPLE_POLYGON_MASK_DISPLAY_NAME_MAPPINGS)
 
 from .nodes.libtv_bridge import NODE_CLASS_MAPPINGS as LIBTV_NODES, NODE_DISPLAY_NAME_MAPPINGS as LIBTV_NAMES
-NODE_CLASS_MAPPINGS.update(LIBTV_NODES)
-NODE_DISPLAY_NAME_MAPPINGS.update(LIBTV_NAMES)
+if not (_yield and _yield["generation"]):
+    NODE_CLASS_MAPPINGS.update(LIBTV_NODES)
+    NODE_DISPLAY_NAME_MAPPINGS.update(LIBTV_NAMES)
 
 WEB_DIRECTORY = "./web"
 
@@ -177,3 +171,12 @@ def _register_model_access():
         install_model_access(instance, get_user_directory(), host_nodes)
 
 _register_model_access()
+
+# Keep interactive admission outside the native queue mutex. SAM checks the
+# queue while holding its session lock, including in CNL-only installations.
+from .nodes.sam3_complex_collector import (
+    NODE_CLASS_MAPPINGS as SAM3_COMPLEX_COLLECTOR_CLASS_MAPPINGS,
+    NODE_DISPLAY_NAME_MAPPINGS as SAM3_COMPLEX_COLLECTOR_DISPLAY_NAME_MAPPINGS,
+)
+NODE_CLASS_MAPPINGS.update(SAM3_COMPLEX_COLLECTOR_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(SAM3_COMPLEX_COLLECTOR_DISPLAY_NAME_MAPPINGS)

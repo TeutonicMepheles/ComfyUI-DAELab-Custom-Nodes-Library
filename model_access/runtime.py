@@ -8,7 +8,8 @@ from urllib.parse import quote
 
 from .adapters import IMAGE_ADAPTER, IMAGE_NODE, IMAGE_PORTS, link
 from .catalog import AccessError, load_catalog, load_environment
-from .cloud import cloud_requirements
+from .cloud import cloud_requirements, native_requirements, table_metadata
+from .cloud_concurrency import install_cloud_queue
 from .consumers import (
     BADGE_NODES, COLOR_MAP, EXHIBITION, EXHIBITION_STAGES, IMAGE_EDITING,
     authorize_badge, authorize_image, edit_marker_kind,
@@ -22,14 +23,14 @@ _access = None
 _submission = ContextVar("cnl_model_access_request", default=None)
 PATHS = ("/prompt", "/api/prompt")
 MODEL_UI_REVISIONS = {
-    "badge_app_prototype.js": "20261220-cloud",
-    "badge_build_prototype.js": "20261220-cloud",
-    "badge_build_prototype_cache_fix.js": "20261220-cloud",
+    "badge_app_prototype.js": "20261221-cloud",
+    "badge_build_prototype.js": "20261221-cloud",
+    "badge_build_prototype_cache_fix.js": "20261221-cloud",
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
-    "exhibition_generation_adapter.js": "20261220-cloud",
+    "exhibition_generation_adapter.js": "20261221-cloud",
     "badge_app_layout.js": "20261213-tabs",
-    "image_editing_app.js": "20261220-cloud",
+    "image_editing_app.js": "20261221-cloud",
 }
 
 
@@ -326,9 +327,10 @@ def install(server, user_directory, node_classes):
     ledger = EditReceipts(user_directory)
     register_receipts(server, ledger, web)
     _gate(server, access, web, node_classes, ledger)
-    # Studio consumes this capability at admission, after both packages load.
-    # CNL keeps its own model checks and delegates execution to the native queue.
+    # Keep the earlier application callback for an explicitly paired older host.
     server._daelab_cnl_cloud_requirements = cloud_requirements
+    if install_cloud_queue(server, user_directory, cnl=native_requirements) is not None:
+        server._daelab_cnl_table_metadata = table_metadata
 
     @server.routes.get("/daelab/cnl/model-access")
     async def capability(request):

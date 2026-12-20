@@ -1,5 +1,6 @@
 """Text/image canvas optimizer. Credentials stay in the existing transport."""
 import asyncio
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -7,7 +8,7 @@ import base64
 import io
 from PIL import Image
 from .deepseek import DeepSeekTransport
-from . import local_qwen
+from . import cloud_queue, local_qwen
 
 _busy = asyncio.Lock()
 _results = {}
@@ -59,9 +60,10 @@ async def polish(p):
         if previous[0] != fingerprint or previous[1] is None:
             raise ValueError('此请求已提交或结果未知，请勿重复提交')
         return previous[1]
-    if _busy.locked():
+    policy = cloud_queue() if p['model'] == 'deepseek' else None
+    if policy is None and _busy.locked():
         raise ValueError('另一个润色任务正在执行，请完成后重试（并发 1）')
-    async with _busy:
+    async with (_busy if policy is None else nullcontext()):
         if len(_results) >= 256:
             raise ValueError('本次服务的请求记录已满，请重启服务后继续')
         _results[request_id] = (fingerprint, None)
@@ -70,9 +72,11 @@ async def polish(p):
             response.update(contractVersion=1, requestId=request_id)
             _results[request_id] = (fingerprint, response)
             return response
-        result, _ = await DeepSeekTransport().create(
-            {'model': 'deepseek-flash', 'inputText': text, 'imageDataUrl': image, 'maxOutputTokens': 768},
-            REVERSE_INSTRUCTIONS if reverse else INSTRUCTIONS, {})
+        # Claim the request ID before waiting for capacity, including at saturation.
+        async with (policy.direct_cloud() if policy is not None else nullcontext()):
+            result, _ = await DeepSeekTransport().create(
+                {'model': 'deepseek-flash', 'inputText': text, 'imageDataUrl': image, 'maxOutputTokens': 768},
+                REVERSE_INSTRUCTIONS if reverse else INSTRUCTIONS, {})
         output = result['output'][0]['content'][0]['text']
         if result['status'] != 'completed' or not output.strip():
             raise ValueError('结果未完整生成，未应用；请显式重新生成')

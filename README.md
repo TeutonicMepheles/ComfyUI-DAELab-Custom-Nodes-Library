@@ -112,6 +112,12 @@ DAELab 维护的 ComfyUI 自定义节点库。
 - `comfyui-sam3` 是 SAM3 Collector 的可选软依赖；不使用 SAM3 节点时，不影响提示词、Config、Polygon Mask 或 App Mode Load Image。
 - 完整展厅工作流中的 OpenAI、RMBG、SAM3 等生成或分割节点仍需各自的 Custom Nodes、模型、API 凭证及网络条件，这些不属于本库配置节点本身的运行依赖。
 
+## 与 Creative Studio 共用云端队列
+
+新版 Creative Studio 在宿主启用 `user/daelab/cloud-concurrency.json` 后读取本库的 `model_access/cloud.py`。徽章、展厅和局部编辑的独立云端请求共用上限。含本地模型或未知节点的图仍走本地准入。未安装对应 Studio 或配置关闭时保留宿主调度。
+
+在同一个 ComfyUI 窗口内可切换工作流继续提交。生成期间保留原标签页，返回时查看对应任务的结果。若未取得回执，请先检查原生队列和历史记录，避免重复付费。
+
 ## 测试
 
 仓库同时包含 Python 后端测试和 Node.js 前端纯逻辑测试：

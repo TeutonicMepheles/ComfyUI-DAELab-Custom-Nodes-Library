@@ -1,5 +1,6 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
+import { nativeQueueBusy, submissionKey } from './badge_execution_87_queue.mjs?v=20261220-cloud';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
 import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mjs?v=20261119-prompt-title';
@@ -518,14 +519,18 @@ app.registerExtension({
                 saveExhibitionResult(prompt.output, 1067, 'DAELab/Exhibition');
             }
             if (job && !prompt.output?.[String(node.id)]) throw new Error('初次生成节点未进入本次提示词。');
-            compiledPrompts.set(prompt, { graph, epoch, job });
+            compiledPrompts.set(submissionKey(prompt), { graph, epoch, job });
             return prompt;
         };
 
         const sendPrompt = api.queuePrompt;
         api.queuePrompt = async function (number, prompt, options) {
-            const context = compiledPrompts.get(prompt);
-            if (context) assertCurrent(context.graph, context.epoch);
+            const key = submissionKey(prompt);
+            const context = compiledPrompts.get(key);
+            if (context) {
+                compiledPrompts.delete(key);
+                assertCurrent(context.graph, context.epoch);
+            }
             try {
                 const result = await sendPrompt.call(this, number, prompt, options);
                 const job = context?.job;
@@ -631,7 +636,7 @@ app.registerExtension({
                     const error = validate(config);
                     if (error) throw new Error(error);
                     const state = session(graph, epoch);
-                    if (state.promptId || submitting || app.processingQueue) throw new Error('已有提交正在处理。');
+                    if (state.promptId || submitting || nativeQueueBusy(app)) throw new Error('已有提交正在处理。');
                     const job = { graph, epoch, state, inputs, config, completed: new Map(), outputs: new Map() };
                     state.error = '';
                     submitting = job;
@@ -639,7 +644,7 @@ app.registerExtension({
                         await app.queuePrompt(0, 1);
                         if (!job.receipt) {
                             const reason = job.failure?.response?.error?.message ?? job.failure?.error?.message ?? job.failure?.message;
-                            throw new Error(reason || '展厅生成未入队，请检查登录状态后重试。');
+                            throw new Error(reason || '未取得展厅任务回执，请先查看队列和历史记录，避免重复付费。');
                         }
                         return job.receipt;
                     } finally {

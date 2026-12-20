@@ -1,6 +1,6 @@
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { selectedBadgeModel } from './badge_refinement_87.mjs?v=20261119-model-matching';
-import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20260916-content-1';
+import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20261220-cloud';
 import { promptForRequest } from './badge_execution_87_model.mjs?v=20261119-model-matching';
 import { normalizeImageSelection, buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
 import { findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
@@ -8,7 +8,7 @@ import { findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-
 export async function generateGptColorMap87(graph, pixels, {cancelled, regenerate=false, allowGenerate=false}) {
     const {app} = await import('/scripts/app.js');
     const {api} = await import('/scripts/api.js');
-    const {getBadgeNativeQueue} = await import('./badge_app_prototype.js?v=20261119-build-menu');
+    const {getBadgeNativeQueue} = await import('./badge_app_prototype.js?v=20261220-cloud');
     const meta = graph.extra.daelabBadgePrototypeV1;
     const source = normalizeImageSelection(graph.getNodeById(meta.localReferenceNodeId)?.widgets?.find(w=>w.name==='image')?.value);
     if (!source) throw new Error(badgeText("color_map_87.text_001"));

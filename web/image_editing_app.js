@@ -5,9 +5,9 @@ import { api } from '/scripts/api.js';
 import { getRootGraphSafely, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
 import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs?v=20261204-result-undo';
-import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261119-build-menu';
+import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261220-cloud';
 import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
-import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20261211-host-receipts';
+import { nativeQueueBusy, queueBadge87 } from './badge_execution_87_queue.mjs?v=20261220-cloud';
 import { applyCompactGroupSelection } from './compact_color_group_controls.mjs';
 import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs?v=20261208-threshold-fill';
 import { MAX_MASK_V1_GROUPS } from './multi_color_mask_v1_model.mjs?v=20260901-1';
@@ -143,7 +143,7 @@ async function stopQueuedPrompt(promptId) {
 
 async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation, tracking) {
     const outputIds = Array.isArray(outputId) ? outputId : [outputId];
-    if (enqueueing || app.processingQueue) throw Object.assign(new Error('已有任务正在提交，请稍后重试。'), {beforeSend:true});
+    if (enqueueing || nativeQueueBusy(app)) throw Object.assign(new Error('已有任务正在提交，请稍后重试。'), {beforeSend:true});
     const compiled = {output, workflow: graph.serialize()};
     if (tracking) compiled.workflow = {...compiled.workflow, daelabLocalEditIntent: tracking.id};
     let receipt;
@@ -1055,7 +1055,7 @@ function mount(graph, root, stage, marker) {
             const outputIds = cutout ? [OUTPUT_ID] : editOutputIds(config.count);
             let tracking;
             if (!cutout) {
-                if (!document || document !== currentDocument() || enqueueing || app.processingQueue) throw new Error('工作流已切换或正在提交。');
+                if (!document || document !== currentDocument() || enqueueing || nativeQueueBusy(app)) throw new Error('工作流已切换或正在提交。');
                 const request = {id:crypto.randomUUID(), mode,baseKey,base,outputIds,at:Date.now()};
                 claimed = await journalFor(document)('claim', {claimId:request.id,task:request});
                 if (!active() || !saved() || document !== currentDocument()) throw Object.assign(new Error('工作流已切换。'), {beforeSend:true});

@@ -218,6 +218,8 @@ export const messages = Object.freeze({
   "execution_87_queue.text_002": "工作流已切换，请重新生成。",
   "execution_87_queue.text_003": "任务未提交，请查看原生运行提示。",
   "execution_87_queue.receipt_missing": "未取得任务回执，请先查看队列和历史记录，避免重复付费。",
+  "execution_87_queue.removed": "原任务已不在队列和历史中，请先核对结果，避免重复付费。",
+  "execution_87_queue.interrupted": "生成已中断，请核对原任务记录。",
   "execution_88_model.text_001": "Not a Badge 8.8 workflow.",
   "execution_88_model.text_002": "请添加至少一个局部材质区域。",
   "execution_88_model.text_003": "#8.8 阶段执行",

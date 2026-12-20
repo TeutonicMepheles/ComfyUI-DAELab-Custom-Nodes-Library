@@ -1,11 +1,11 @@
 import { captureGenerationHistory, changeGenerationGraph, generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages } from './image_editing_model.mjs?v=20261202-app-results';
-import { badgeText } from './badge_ui_text.mjs?v=20261220-cloud';
+import { badgeText } from './badge_ui_text.mjs?v=20261221-cloud';
 import { isBadge88 } from './badge_local_material_88_model.mjs?v=20260917-target87-1';
 import { requestForStage as request88, promptForRequest as prompt88 } from './badge_execution_88_model.mjs?v=20261119-model-matching';
 import { requestForStage as request87, promptForRequest as prompt87 } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { getRootGraphSafely } from './app_mode_bypass_model.mjs?v=20260911-88-1';
-import { queueBadge87 } from './badge_execution_87_queue.mjs?v=20261220-cloud';
+import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
 import { updateLocalTarget87 } from './badge_result_target_87.mjs?v=20260917-target87-1';
 import { accessModelReason, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 
@@ -84,17 +84,7 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
         const queued = await queueBadge87(app, api, nativeQueue, graph, {output: promptForRequest(request, executorId), workflow});
         state.promptId = queued.prompt_id;
         state.message = badgeText("execution_87.text_005");
-        const deadline = Date.now()+20*60*1000;
-        let history;
-        while (Date.now() < deadline) {
-            const response = await api.fetchApi(`/history/${encodeURIComponent(queued.prompt_id)}`);
-            if (!response.ok) throw new Error(badgeText("execution_87.text_006", {p0: (response.status)}));
-            const records = await response.json();
-            history = records[queued.prompt_id];
-            if (history) break;
-            await new Promise(resolve => setTimeout(resolve, 1000));
-        }
-        if (!history) throw new Error(badgeText("execution_87.text_007"));
+        const history = await waitForNativeHistory(api, queued.prompt_id);
         if (history.status?.status_str === 'error') {
             const failure = history.status.messages?.find(([type]) => type === 'execution_error')?.[1];
             throw new Error(failure?.exception_message || badgeText("execution_87.text_008"));

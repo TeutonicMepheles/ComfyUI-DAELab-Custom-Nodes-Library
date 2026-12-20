@@ -1,8 +1,50 @@
-import { badgeText } from './badge_ui_text.mjs?v=20261220-cloud';
+import { badgeText } from './badge_ui_text.mjs?v=20261221-cloud';
 import { generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
+import { readWithBackoff } from './image_editing_recovery.mjs?v=20261211-host-receipts';
 
 export function nativeQueueBusy(app) {
     return Boolean(app.processingQueue || app.queueSubmission?.processingQueue);
+}
+
+// Dropping a pending item from Comfy's own queue produces neither a history
+// entry nor a terminal websocket event. A missing route or transient network
+// failure on its own is never proof that a paid request was removed.
+export function nativeRemovalCheck(api, promptId) {
+    let next = 0;
+    return async () => {
+        if (Date.now() < next) return false;
+        next = Date.now() + 3000;
+        try {
+            const response = await api.fetchApi('/jobs/' + encodeURIComponent(promptId));
+            return response.status === 404 && (await response.json())?.error === 'Job not found';
+        } catch { return false; }
+    };
+}
+
+export async function waitForNativeHistory(api, promptId, {
+    active = () => true, interval = 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+} = {}) {
+    const removed = nativeRemovalCheck(api, promptId);
+    const deadline = Date.now() + 20 * 60 * 1000;
+    while (active() && Date.now() < deadline) {
+        const record = await readWithBackoff(async () => {
+            if (!active()) return null;
+            const response = await api.fetchApi('/history/' + encodeURIComponent(promptId));
+            if (!response.ok) throw new Error(badgeText("execution_87.text_006", {p0: response.status}));
+            return (await response.json())[promptId];
+        }, sleep);
+        if (!active()) return null;
+        if (record) {
+            if (record.status?.messages?.some(([event]) => event === 'execution_interrupted')) {
+                throw new Error(badgeText("execution_87_queue.interrupted"));
+            }
+            return record;
+        }
+        if (await removed()) throw new Error(badgeText("execution_87_queue.removed"));
+        await sleep(interval);
+    }
+    if (active()) throw new Error(badgeText("execution_87.text_007"));
+    return null;
 }
 
 // Desktop can rebuild the envelope and prune the executable output. It passes

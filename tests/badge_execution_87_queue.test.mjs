@@ -1,7 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { queueBadge87 } from '../web/badge_execution_87_queue.mjs';
+import { queueBadge87, waitForNativeHistory, nativeRemovalCheck } from '../web/badge_execution_87_queue.mjs';
 import { markGenerationGraphLoaded } from '../web/generation_ui_model.mjs';
+
+const reply = (value, status = 200) => ({status, ok:status === 200, json:async () => value});
+
+test('deleting a pending native job releases its panel without another submission', async () => {
+    const calls = [];
+    const api = {async fetchApi(path) {
+        calls.push(path);
+        return path.startsWith('/history/') ? reply({}) : reply({error:'Job not found'},404);
+    }};
+    await assert.rejects(waitForNativeHistory(api, 'same/graph'), /核对结果/);
+    assert.deepEqual(calls, ['/history/same%2Fgraph', '/jobs/same%2Fgraph']);
+});
+
+test('network errors and unrecognized host routes cannot imply cancellation', async () => {
+    for (const response of [reply({},404), reply({error:'Job not found'},500), reply({status:'pending'}), null]) {
+        const api = {async fetchApi() { if (!response) throw Error('offline'); return response; }};
+        assert.equal(await nativeRemovalCheck(api,'own')(), false);
+    }
+    let checks = 0;
+    const api = {async fetchApi(path) {
+        if (path.startsWith('/jobs/')) return reply({status:'in_progress'});
+        if (!checks++) throw Error('offline');
+        return reply(checks < 3 ? {other:{}} : {own:{status:{status_str:'success'}}});
+    }};
+    const record = await waitForNativeHistory(api, 'own', {sleep:async () => {}});
+    assert.equal(record.status.status_str,'success');
+    assert.equal(checks,3);
+});
+
+test('native interruption and completed websocket receipts cannot publish twice', async () => {
+    const api = {fetchApi:async () => reply({own:{status:{messages:[['execution_interrupted', {}]]}}})};
+    await assert.rejects(waitForNativeHistory(api,'own'), /中断/);
+    let active=true;
+    const raced = {fetchApi:async () => {active=false;return reply({own:{status:{status_str:'success'}}});}};
+    assert.equal(await waitForNativeHistory(raced,'own',{active:()=>active}),null);
+});
 
 test('87 submits through native auth and restores hooks on success', async () => {
     const graph = {};

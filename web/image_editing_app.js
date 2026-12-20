@@ -5,9 +5,9 @@ import { api } from '/scripts/api.js';
 import { getRootGraphSafely, isNodeAvailableInAppMode } from './app_mode_bypass_model.mjs';
 import { buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
 import { appResultGroups, createAppResultView, writeResultDrag } from './app_mode_image_results.mjs?v=20261204-result-undo';
-import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261220-cloud';
+import { getBadgeNativeQueue } from './badge_app_prototype.js?v=20261221-cloud';
 import { localImageFromDrop } from './badge_image_drop_87.mjs?v=20260917-drop-1';
-import { nativeQueueBusy, queueBadge87 } from './badge_execution_87_queue.mjs?v=20261220-cloud';
+import { nativeQueueBusy, nativeRemovalCheck, queueBadge87 } from './badge_execution_87_queue.mjs?v=20261221-cloud';
 import { applyCompactGroupSelection } from './compact_color_group_controls.mjs';
 import { createMaskGroupList, createMaskGroupRow, createMaskGroupToolbar, styleMaskGroupPanel } from './mask_color_group_list.mjs?v=20261208-threshold-fill';
 import { MAX_MASK_V1_GROUPS } from './multi_color_mask_v1_model.mjs?v=20260901-1';
@@ -157,6 +157,7 @@ async function runPrompt(graph, output, outputId = OUTPUT_ID, cancellation, trac
 
 async function waitForEdit(receipt, output, outputIds, cancellation, tracking) {
     const deadline = Date.now() + 20*60*1000;
+    const removed = nativeRemovalCheck(api, receipt.prompt_id);
     let stopSent = false;
     while (Date.now() < deadline) {
         if (cancellation?.requested && !stopSent) {
@@ -173,6 +174,7 @@ async function waitForEdit(receipt, output, outputIds, cancellation, tracking) {
             ? null : json('/history/' + encodeURIComponent(receipt.prompt_id)));
         if (tracking && (!history || !tracking.current())) return null;
         const record = history[receipt.prompt_id];
+        if (!record && await removed()) throw new Error('本地队列已无此任务，付费结果待核对。');
         if (stopSent && !record) {
             const queue = await json('/queue');
             const queued = [...queue.queue_running, ...queue.queue_pending].some(item => item[1] === receipt.prompt_id);

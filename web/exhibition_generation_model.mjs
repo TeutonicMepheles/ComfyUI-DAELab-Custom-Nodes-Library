@@ -44,14 +44,36 @@ export function resolveExhibitionBuild(graph) {
     return { node, widgets, inputKeys };
 }
 
+// History exports can omit DynamicCombo child sockets while still serializing
+// all widget values. In that case the input index for n points at model.size.
+export function savedExhibitionWidgets(saved, node) {
+    const fields = saved.inputs?.flatMap(input => input.widget ? [input.widget.name] : []) ?? [];
+    const stored = saved.widgets_values ?? [];
+    const values = { ...saved.widgets_values_named };
+    const model = fields.indexOf('model');
+    const compact = model >= 0 && !fields.some(name => name?.startsWith('model.')) &&
+        stored.length > fields.length + 1;
+    if (compact && stored.length === node.widgets.length) {
+        node.widgets.forEach(({name}, index) => {
+            if (!Object.hasOwn(values, name) && Object.hasOwn(stored, index)) values[name] = stored[index];
+        });
+    }
+    fields.forEach((name, index) => {
+        if (compact && index > model) return;
+        if (Object.hasOwn(stored, index)) values[name] = stored[index];
+    });
+    return values;
+}
+
 export function storedExhibitionCount(workflow, { node, widgets }) {
     const saved = workflow?.nodes?.find(entry => String(entry.id) === String(node.id) && entry.type === node.type);
     if (!saved) return undefined;
     const name = widgets.count.name;
-    const slot = saved.inputs?.filter(input => input.widget).findIndex(input => input.widget.name === name) ?? -1;
-    if (slot >= 0 && Object.hasOwn(saved.widgets_values ?? [], slot)) return saved.widgets_values[slot];
-    if (Object.hasOwn(saved.widgets_values_named ?? {}, name)) return saved.widgets_values_named[name];
-    if (slot < 0) return saved.widgets_values?.[node.widgets.indexOf(widgets.count)];
+    const values = savedExhibitionWidgets(saved, node);
+    if (Object.hasOwn(values, name)) return values[name];
+    if (!saved.inputs?.some(input => input.widget?.name === name)) {
+        return saved.widgets_values?.[node.widgets.indexOf(widgets.count)];
+    }
 }
 
 export function readExhibitionBuild(widgets) {

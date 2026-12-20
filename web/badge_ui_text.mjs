@@ -1,4 +1,4 @@
-import { messages } from './badge_ui_catalog.mjs?v=20261220-cloud';
+import { messages } from './badge_ui_catalog.mjs?v=20261221-cloud';
 
 // Synchronous, single-pass formatting preserves control initialization and user text.
 export function badgeText(key, values = {}) {

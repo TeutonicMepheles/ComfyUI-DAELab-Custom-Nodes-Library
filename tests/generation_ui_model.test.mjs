@@ -105,6 +105,21 @@ test('count restoration reads the saved slot and preserves types across a rebuil
     assert.equal(storedExhibitionCount(workflow, binding), 6);
 });
 
+test('reopening native history with compact dynamic sockets cannot read size as the paid count', () => {
+    const workflow = exhibitionFixture();
+    const binding = resolveExhibitionBuild(workflow);
+    const saved = binding.node;
+    saved.inputs = ['prompt', 'model', 'n', 'seed'].map(name => ({widget:{name}}));
+    saved.widgets_values[2] = '1536x1024';
+    saved.widgets_values[7] = 2;
+    saved.widgets_values_named = { n:2 };
+    assert.equal(storedExhibitionCount(workflow, binding), 2);
+    saved.widgets_values_named.n = '3';
+    assert.equal(storedExhibitionCount(workflow, binding), '3');
+    delete saved.widgets_values_named;
+    assert.equal(storedExhibitionCount(workflow, binding), 2);
+});
+
 test('binding rejects unknown versions, a replacement type and missing widgets', () => {
     const workflow = exhibitionFixture();
     const marker = workflow.extra.daelabExhibitionUiV1;

@@ -8,6 +8,8 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import nullcontext
+from . import cloud_queue
 from pathlib import Path
 from .instructions import INSTRUCTIONS, INSTRUCTION_VERSION, INSTRUCTION_DIGEST, INPUT_VERSION
 from .context_copy import context_copy_reason
@@ -417,8 +419,26 @@ class Service:
             # Stop and submitting share this exact lock and durable boundary.
             row['status'] = 'submitting'
             self.save(batch)
-            self.workers[row['requestId']] = asyncio.create_task(self._create(batch['batchId'], row['requestId'], worker_auth))
+            self.workers[row['requestId']] = asyncio.create_task(self._run(batch['batchId'], row['requestId'], worker_auth))
             return batch
+
+    async def _run(self, batch_id, request_id, auth, *, recover=False):
+        row = self.row(self.batch(batch_id), request_id)
+        policy = cloud_queue() if provider_for(row['snapshot']['model']) != 'qwen' else None
+        async with (policy.direct_cloud() if policy is not None else nullcontext()):
+            if recover:
+                return await self._poll(batch_id, request_id, auth)
+            if policy is not None:
+                async with self.lock:
+                    batch = self.batch(batch_id)
+                    row = self.row(batch, request_id)
+                    if row['status'] != 'submitting':
+                        return
+                    if batch['stopped'] or batch['paused']:
+                        row['status'] = 'stopped' if batch['stopped'] else 'queued'
+                        self.save(batch)
+                        return
+            return await self._create(batch_id, request_id, auth)
 
     async def _create(self, batch_id, request_id, auth):
         try:
@@ -531,7 +551,7 @@ class Service:
             for row in batch['rows']:
                 running = self.workers.get(row['requestId'])
                 if provider_for(row['snapshot']['model']) == 'comfy' and any((auth or {}).get(k) for k in ('token', 'key')) and row['status'] in ('submitted', 'polling') and row.get('remoteResponseId') and (not running or running.done()):
-                    self.workers[row['requestId']] = asyncio.create_task(self._poll(batch['batchId'], row['requestId'], auth))
+                    self.workers[row['requestId']] = asyncio.create_task(self._run(batch['batchId'], row['requestId'], auth, recover=True))
             return dict(batch, unknownRequests=self.unknown_requests([r['snapshot'] for r in batch['rows']]))
 
     async def stop(self, p):

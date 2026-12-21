@@ -108,6 +108,24 @@ class DeepSeekServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored['rows'][0], row); self.assertEqual(restored['price'], q['price'])
         self.assertEqual(restored['currency'], 'USD'); self.assertFalse(self.s.workers)
 
+    async def test_stop_during_capacity_wait_never_sends(self):
+        entered, released = asyncio.Event(), asyncio.Event()
+        from contextlib import asynccontextmanager
+        @asynccontextmanager
+        async def lease():
+            entered.set()
+            await released.wait()
+            yield
+        _, p, _ = await self.prepare()
+        # Several fixture packages load their own promptopt module by path.
+        with patch.dict(self.s._run.__globals__, cloud_queue=lambda: SimpleNamespace(direct_cloud=lease)):
+            await self.s.advance(p, {'deepseekKey':'dummy'})
+            await asyncio.wait_for(entered.wait(), 1)
+            await self.s.stop({'batchId':'batch', 'leaseId':self.lease['leaseId']})
+            released.set()
+            self.assertEqual((await self.finish())['status'], 'stopped')
+            self.assertFalse(self.deep.auth)
+
     async def test_server_key_used_only_for_deepseek(self):
         _, p, _ = await self.prepare()
         with patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'dummy-env-key'}): await self.s.advance(p)

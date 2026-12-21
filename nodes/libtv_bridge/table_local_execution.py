@@ -1,5 +1,6 @@
-"""Shared serial native-ComfyUI job lifecycle for local table adapters."""
+"""Native ComfyUI job lifecycle for table adapters."""
 import asyncio
+from contextlib import nullcontext
 import hashlib
 import json
 import threading
@@ -18,6 +19,7 @@ class LocalExecutionPaused(RuntimeError):
     pass
 
 class LocalExecution:
+    partner_media = False
     cache_folder = 'table-local'
     queued_stage = 'local_queued'
     running_stage = 'local_generating'
@@ -53,7 +55,11 @@ class LocalExecution:
             self.mark_paused(record, path)
         from ..prompt_optimization.local_qwen import native_admission
         try:
-            async with native_admission():
+            # Only the authenticated Partner adapter can bypass the local
+            # admission gate, after checking the fully validated native graph.
+            mark = getattr(server, '_daelab_cnl_table_metadata', None)
+            cloud = mark(graph, {}) if self.partner_media and mark else None
+            async with nullcontext() if cloud is not None else native_admission():
                 # Quarantine recovery can await; honor pauses before enqueueing.
                 if self.pause_requested.is_set():
                     self.mark_paused(record, path)
@@ -61,7 +67,9 @@ class LocalExecution:
                 atomic_json(path, record)
                 number = server.number
                 server.number += 1
-                server.prompt_queue.put((number, record['promptId'], graph, {'create_time': int(time.time() * 1000)}, valid[2], sensitive))
+                metadata = cloud if cloud is not None else {}
+                metadata['create_time'] = int(time.time() * 1000)
+                server.prompt_queue.put((number, record['promptId'], graph, metadata, valid[2], sensitive))
         except ValueError as error:
             # No native task was submitted: keep explicit resume possible.
             record['phase'] = 'paused'
@@ -92,11 +100,24 @@ class LocalExecution:
                 history = queue.get_history(prompt_id).get(prompt_id)
                 if history:
                     status = history.get('status', {})
+                    messages = status.get('messages', [])
+                    interrupted = any(
+                        event == 'execution_interrupted' or (
+                            event == 'execution_error' and isinstance(data, dict)
+                            and str(data.get('exception_type', '')).split('.')[-1] in
+                            ('ProcessingInterrupted', 'InterruptProcessingException'))
+                        for event, data in messages)
+                    if interrupted:
+                        if self.partner_media:
+                            # A local interrupt stops polling, not necessarily the paid job.
+                            raise RuntimeError('ComfyUI 已中断等待，云端结果未知；请先核对原任务，未重复提交')
+                        self.mark_paused(record, path)
                     if status.get('status_str') == 'error':
                         if self.pause_requested.is_set():
                             self.mark_paused(record, path)
-                        errors = [data.get('exception_message', '任务已中断') for event, data in status.get('messages', []) if event in ('execution_error', 'execution_interrupted')]
-                        raise LocalExecutionFailure('本地生成失败：' + (errors[-1] if errors else '请查看 ComfyUI 执行日志'))
+                        errors = [data.get('exception_message', '任务出错') for event, data in messages if event == 'execution_error']
+                        label = '云端生成失败：' if self.partner_media else '本地生成失败：'
+                        raise LocalExecutionFailure(label + (errors[-1] if errors else '请查看 ComfyUI 执行日志'))
                     results = history.get('outputs', {}).get('save', {}).get('images', [])
                     if not results:
                         raise LocalExecutionFailure('本地任务未生成结果文件')
@@ -112,6 +133,8 @@ class LocalExecution:
                 if not active and not any(item[1] == prompt_id for item in pending):
                     if self.pause_requested.is_set():
                         self.mark_paused(record, path)
+                    if self.partner_media:
+                        raise RuntimeError('原任务不在队列或历史中，云端结果未知；未重复提交')
                     raise RuntimeError('原本地任务不在队列或历史中；未重复提交，请明确重新生成')
                 if self.report:
                     self.report(self.running_stage if active else self.queued_stage, taskId=prompt_id)

@@ -19,6 +19,7 @@ SETTINGS = {
 
 
 class ComfyVideo(LocalExecution):
+    partner_media = True
     cache_folder = 'table-comfy-seedance'
     queued_stage = 'submitting'
     running_stage = 'generating'

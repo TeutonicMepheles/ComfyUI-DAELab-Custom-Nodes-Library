@@ -1,5 +1,6 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
+import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
 import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mjs?v=20261119-prompt-title';
@@ -18,9 +19,9 @@ import {
 import {
     EXHIBITION_PRESETS, exhibitionCapability, exhibitionDimension, exhibitionMarker, exhibitionModelPatch,
     exhibitionPreset, readExhibitionBuild, resolveExhibitionBuild, saveExhibitionResult, selectExhibitionPromptOutput,
-    storedExhibitionCount, validateExhibitionBuild,
+    savedExhibitionWidgets, storedExhibitionCount, validateExhibitionBuild,
     validateExhibitionDimensions, verifyExhibitionPrompt,
-} from './exhibition_generation_model.mjs?v=20261202-app-results';
+} from './exhibition_generation_model.mjs?v=20261221-cloud';
 
 // ComfyUI Frontend 1.59 and 1.53 expose stable graph-scoped keys on these App Mode items.
 const ROOT = '[data-testid="linear-widgets"]';
@@ -113,11 +114,8 @@ function restoreSavedModel(node, workflow, stage) {
     const saved = workflow.nodes?.find(entry => String(entry.id) === String(node.id));
     const widget = findLiveOwnedWidget(node, 'model');
     if (!saved || !widget) return;
-    const names = saved.inputs?.flatMap(input => input.widget ? [input.widget.name] : []) ?? [];
-    const fromSlots = Object.fromEntries(names.flatMap((name, index) => Object.hasOwn(saved.widgets_values ?? [], index)
-        ? [[name, saved.widgets_values[index]]] : []));
-    const values = { ...saved.widgets_values_named, ...fromSlots };
-    const value = fromSlots.model ?? saved.widgets_values_named?.model ?? saved.widgets_values?.[node.widgets.indexOf(widget)];
+    const values = savedExhibitionWidgets(saved, node);
+    const value = values.model ?? saved.widgets_values?.[node.widgets.indexOf(widget)];
     const options = widget.options?.values;
     if (!Array.isArray(options)) return;
     const access = stageAccess.get(stage);
@@ -363,6 +361,25 @@ app.registerExtension({
             api.addEventListener(type, event => finish(type, event.detail));
         }
 
+        // Reconcile native queue deletion or a websocket missed during reconnect.
+        // The receipt map remains the single owner, including across tab switches.
+        async function checkReceipt(id, job) {
+            const active = () => queued.get(id) === job;
+            try {
+                const history = await waitForNativeHistory(api, id, {active, interval: 2000});
+                if (!history || !active()) return;
+                if (history.status?.status_str === 'success') {
+                    rememberBuildResults(job, history.outputs?.['1067']?.images);
+                    finish('execution_success', {prompt_id: id});
+                } else {
+                    const error = history.status?.messages?.find(([type]) => type === 'execution_error')?.[1];
+                    finish('execution_error', {prompt_id: id, exception_message: error?.exception_message});
+                }
+            } catch (error) {
+                if (active()) finish('execution_error', {prompt_id: id, exception_message: error.message});
+            }
+        }
+
         function publishBuildResults(graph, state) {
             const marker = graph.extra?.[REGION_KEY];
             if (!marker || !state.pendingResults?.length) return;
@@ -518,14 +535,18 @@ app.registerExtension({
                 saveExhibitionResult(prompt.output, 1067, 'DAELab/Exhibition');
             }
             if (job && !prompt.output?.[String(node.id)]) throw new Error('初次生成节点未进入本次提示词。');
-            compiledPrompts.set(prompt, { graph, epoch, job });
+            compiledPrompts.set(submissionKey(prompt), { graph, epoch, job });
             return prompt;
         };
 
         const sendPrompt = api.queuePrompt;
         api.queuePrompt = async function (number, prompt, options) {
-            const context = compiledPrompts.get(prompt);
-            if (context) assertCurrent(context.graph, context.epoch);
+            const key = submissionKey(prompt);
+            const context = compiledPrompts.get(key);
+            if (context) {
+                compiledPrompts.delete(key);
+                assertCurrent(context.graph, context.epoch);
+            }
             try {
                 const result = await sendPrompt.call(this, number, prompt, options);
                 const job = context?.job;
@@ -536,6 +557,7 @@ app.registerExtension({
                     if (job.outputs.has(result.prompt_id)) rememberBuildResults(job, job.outputs.get(result.prompt_id));
                     const early = job.completed.get(result.prompt_id);
                     if (early) finish(early.type, early.detail);
+                    else void checkReceipt(result.prompt_id, job);
                     schedule();
                 }
                 return result;
@@ -631,7 +653,7 @@ app.registerExtension({
                     const error = validate(config);
                     if (error) throw new Error(error);
                     const state = session(graph, epoch);
-                    if (state.promptId || submitting || app.processingQueue) throw new Error('已有提交正在处理。');
+                    if (state.promptId || submitting || nativeQueueBusy(app)) throw new Error('已有提交正在处理。');
                     const job = { graph, epoch, state, inputs, config, completed: new Map(), outputs: new Map() };
                     state.error = '';
                     submitting = job;
@@ -639,7 +661,7 @@ app.registerExtension({
                         await app.queuePrompt(0, 1);
                         if (!job.receipt) {
                             const reason = job.failure?.response?.error?.message ?? job.failure?.error?.message ?? job.failure?.message;
-                            throw new Error(reason || '展厅生成未入队，请检查登录状态后重试。');
+                            throw new Error(reason || '未取得展厅任务回执，请先查看队列和历史记录，避免重复付费。');
                         }
                         return job.receipt;
                     } finally {

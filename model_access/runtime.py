@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 from .adapters import IMAGE_ADAPTER, IMAGE_NODE, IMAGE_PORTS, link
 from .catalog import AccessError, load_catalog, load_environment
+from .cloud import cloud_requirements, native_requirements, table_metadata
+from .cloud_concurrency import install_cloud_queue
 from .consumers import (
     BADGE_NODES, COLOR_MAP, EXHIBITION, EXHIBITION_STAGES, IMAGE_EDITING,
     authorize_badge, authorize_image, edit_marker_kind,
@@ -21,14 +23,14 @@ _access = None
 _submission = ContextVar("cnl_model_access_request", default=None)
 PATHS = ("/prompt", "/api/prompt")
 MODEL_UI_REVISIONS = {
-    "badge_app_prototype.js": "20261119-build-menu",
-    "badge_build_prototype.js": "20261208-badge-model-options",
-    "badge_build_prototype_cache_fix.js": "20261208-badge-model-options",
+    "badge_app_prototype.js": "20261221-cloud",
+    "badge_build_prototype.js": "20261221-cloud",
+    "badge_build_prototype_cache_fix.js": "20261221-cloud",
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
-    "exhibition_generation_adapter.js": "20261213-tabs",
+    "exhibition_generation_adapter.js": "20261221-cloud",
     "badge_app_layout.js": "20261213-tabs",
-    "image_editing_app.js": "20261213-auto-recovery",
+    "image_editing_app.js": "20261221-cloud",
 }
 
 
@@ -281,6 +283,11 @@ def _gate(server, access, web, node_classes, ledger):
             response = validate_submission(access, entry[2], set(entry[4]).union(intended), current)
             if response is not None:
                 raise PromptDenied(response)
+            policy = getattr(server, "_daelab_cloud_queue", None)
+            if policy is not None:
+                reason = policy.submission_error(entry)
+                if reason:
+                    raise PromptDenied({"error": error_detail(reason), "node_errors": {}})
             if current.intent is not None:
                 try:
                     ledger.dispatch(current.owner, current.intent)
@@ -320,6 +327,10 @@ def install(server, user_directory, node_classes):
     ledger = EditReceipts(user_directory)
     register_receipts(server, ledger, web)
     _gate(server, access, web, node_classes, ledger)
+    # Keep the earlier application callback for an explicitly paired older host.
+    server._daelab_cnl_cloud_requirements = cloud_requirements
+    if install_cloud_queue(server, user_directory, cnl=native_requirements) is not None:
+        server._daelab_cnl_table_metadata = table_metadata
 
     @server.routes.get("/daelab/cnl/model-access")
     async def capability(request):

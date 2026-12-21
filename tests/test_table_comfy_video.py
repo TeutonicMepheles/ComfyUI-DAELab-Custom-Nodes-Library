@@ -79,6 +79,15 @@ class ComfyVideoTests(unittest.TestCase):
         self.assertEqual(result['file'], str(output))
         self.queue.put.assert_not_called()
 
+    def test_native_cancel_is_not_proof_of_remote_failure(self):
+        fixtures.QwenTests.saved_job(self)
+        for event in (('execution_interrupted', {}), ('execution_error', {'exception_type':'module.ProcessingInterrupted'})):
+            self.queue.get_history.return_value = {'own-prompt': {'status': {'status_str':'error','messages':[event]}}}
+            with self.assertRaisesRegex(RuntimeError, '云端结果未知') as caught:
+                self.adapter.generate('', 'request-id', 'Seedance 2.5', 'text2video', 'orbit', {}, [])
+            self.assertNotIsInstance(caught.exception, self.base.LocalExecutionFailure)
+        self.queue.put.assert_not_called()
+
     def test_lost_native_task_never_restarts(self):
         fixtures.QwenTests.saved_job(self)
         with self.assertRaisesRegex(RuntimeError, '未重复提交'):

@@ -8,7 +8,7 @@ import { APPLY_ITEM, PROTOTYPE_PROPERTY, createPrototypeQueueHandler,
     isBadgePrototype, isSamePrototype, prototypeSnapshot, simulateRun } from './badge_app_prototype_model.mjs?v=20260916-content-1';
 
 // An opt-in adapter. Existing workflows always delegate to ComfyUI unchanged.
-import { captureGenerationHistory, generationLoadIdentity, markGenerationGraphLoaded, migrateInitialCount } from './generation_ui_model.mjs';
+import { captureGenerationHistory, generationLoadIdentity, markGenerationGraphLoaded, migrateInitialCount, workflowRunOwner } from './generation_ui_model.mjs';
 import { refinedBadge87 } from './badge_refinement_87.mjs?v=20261119-model-matching';
 
 function migrateBuildCount(graph) {
@@ -27,13 +27,31 @@ let banner = null;
 let bannerGraph = null;
 function session(graph) {
     const epoch = generationLoadIdentity(graph);
-    if (!sessions.has(graph) || sessions.get(graph).workflowId !== graph.id || sessions.get(graph).epoch !== epoch) sessions.set(graph, {
+    const owner = isBadge87(graph) ? workflowRunOwner(app, graph) : graph;
+    const existing = sessions.get(owner);
+    if (!existing || existing.workflowId !== graph.id || (owner === graph && existing.epoch !== epoch)) sessions.set(owner, {
         epoch,
         workflowId: graph.id,
         phase: 'idle', preview: null, busy: false,
         message: badgeText("app_prototype.text_001"),
     });
-    return sessions.get(graph);
+    return sessions.get(owner);
+}
+
+function receiveResults(graph) {
+    if (app.configuringGraph || getRootGraphSafely(app) !== graph) return;
+    const stages = session(graph).stages;
+    for (const state of Object.values(stages ?? {})) {
+        const publish = state.pendingResult;
+        if (!publish) continue;
+        delete state.pendingResult;
+        try {
+            publish(graph, getPrototypeSession(graph, 'local'));
+        } catch (error) {
+            state.phase = 'error';
+            state.message = error?.message || String(error);
+        }
+    }
 }
 function resetApply(graph) {
     if (!isBadgePrototype(graph)) return;
@@ -52,6 +70,7 @@ export function getPrototypeSession(graph, stage) {
 export async function run(graph, stage) {
     if (!isBadgePrototype(graph)) return;
     if (isBadge87(graph)) {
+        receiveResults(graph);
         stage ||= document.querySelector(`[role="tablist"][aria-label=${JSON.stringify(badgeText("app_layout.text_005"))}] [role="tab"][aria-selected="true"]`)?.dataset.tabId;
         syncBadgeMediaScope87(graph, stage);
         const ids = ['build', 'local'].includes(stage) ? stageNodeIds(graph, stage) : stage === 'studio' ? [graph.extra.daelabBadgePrototypeV1.studioReferenceNodeId, 87] : [];
@@ -59,7 +78,7 @@ export async function run(graph, stage) {
             for (const widget of node.widgets || []) widget.beforeQueued?.();
         }
         const epoch = generationLoadIdentity(graph);
-        const { execute87 } = await import('./badge_execution_87.mjs?v=20261204-model-parameter-parity');
+        const { execute87 } = await import('./badge_execution_87.mjs?v=20261221-cloud');
         if (getRootGraphSafely(app) !== graph || generationLoadIdentity(graph) !== epoch) return;
         return execute87(graph, stage, getPrototypeSession(graph, stage), app, nativeQueue, getPrototypeSession(graph, 'local'));
     }
@@ -97,6 +116,7 @@ export async function run(graph, stage) {
 function sync() {
     const graph = getRootGraphSafely(app);
     if (!app.configuringGraph) migrateBuildCount(graph);
+    if (isBadgePrototype(graph) && isBadge87(graph)) receiveResults(graph);
     syncBadgeMediaScope87(graph);
     const root = document.querySelector('[data-testid="linear-widgets"]');
     if (!isBadgePrototype(graph) || !root) {

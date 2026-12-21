@@ -130,9 +130,9 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.api['_tasks'])
         self.assertFalse(self.api['_executions'])
 
-    async def test_fixed_32_jobs_across_batches(self):
+    async def test_fixed_10_jobs_across_batches(self):
         from concurrent.futures import ThreadPoolExecutor
-        # Exercise the scheduler's 32-job cap, not a low-core CI runner's
+        # Exercise the scheduler's 10-job cap, not a low-core CI runner's
         # smaller default executor. IsolatedAsyncioTestCase closes the pool.
         asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=40))
         started = []
@@ -147,11 +147,11 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         tasks = [asyncio.create_task(self.api['run_batch'](states[:20])),
                  asyncio.create_task(self.api['run_batch'](states[20:]))]
         try:
-            await self.wait_for(lambda: len(started) == 32)
+            await self.wait_for(lambda: len(started) == 10)
             await asyncio.sleep(.03)
-            self.assertEqual(len(started), 32)
-            self.assertEqual(self.api['TABLE_CONCURRENCY'], 32)
-            self.assertEqual(sum(state['phase'] == 'waiting' for state in states), 8)
+            self.assertEqual(len(started), 10)
+            self.assertEqual(self.api['TABLE_CONCURRENCY'], 10)
+            self.assertEqual(sum(state['phase'] == 'waiting' for state in states), 30)
         finally:
             release.set()
             await asyncio.gather(*tasks)

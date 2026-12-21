@@ -21,7 +21,9 @@ from .table_local_execution import LocalExecutionFailure, LocalExecutionPaused
 
 _tasks = {}
 _local_runs = {}
-TABLE_CONCURRENCY = 32
+# Bound row observers too. The native queue also counts badge, exhibition
+# and (when installed) Studio work against the same ten cloud slots.
+TABLE_CONCURRENCY = 10
 _queue = asyncio.Semaphore(TABLE_CONCURRENCY)
 _local_queue = asyncio.Semaphore(1)
 _executions = {}

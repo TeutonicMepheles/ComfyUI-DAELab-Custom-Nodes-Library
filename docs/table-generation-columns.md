@@ -27,24 +27,11 @@ Implemented: generation column creation, existing side-panel configuration, dire
 
 ## Parallel table generation
 
-Table generation columns share a fixed process-wide concurrency budget of
-32 jobs. No user configuration or environment variable is needed. Restart
-ComfyUI after updating to load the scheduler. This is the
-number of independent row jobs, not the number of candidates per row. The
-standalone `DAELAB.LibTV.StoryboardBatch` node retains its existing serial path.
+Table generation schedules up to 10 independent cloud rows and one local row. The native queue also enforces the [shared cloud limit](../README.md#云端并发与部署) across workflows. The standalone `DAELAB.LibTV.StoryboardBatch` retains its serial path.
 
-The entire submitted batch is preflighted before scheduling. Each running job
-occupies a slot through generation and download. Independent jobs can finish in
-any order; the existing request/record/column IDs route results to their original
-cells. A failed row is recoverable without stopping unrelated rows. Stop only
-affects waiting jobs; already submitted jobs finish normally. Recovered receipts
-sharing an execution identity are serialized, and the persistent bridge request
-lock and paid-command reconciliation remain in place to prevent resubmission.
+The batch is preflighted before scheduling. Request, record and column IDs route out-of-order results to the original cells. Waiting rows may be stopped. A native interrupt during a paid generation leaves the remote outcome unknown. Recovery uses the original execution identity and never creates another request automatically.
 
-Scheduler tests cover the global budget across batches, stop-before-start,
-failure isolation, execution aliases, out-of-order receipts, duplicate submission,
-preflight rejection and the fixed 32-job budget. They use local mocks and do not establish
-the account's actual remote concurrency allowance. No paid validation is required.
+Scheduler tests exercise cross-batch limits, stop-before-start, failure isolation, execution aliases, out-of-order receipts, duplicate submission and preflight rejection. Mocked capacity does not establish the account's remote limit.
 
 2026-09-30 validation: 38 relevant Python tests and 23 table generation/prompt
 Node tests passed on a branch based on `origin/main` (`bd9f58c`). No frontend

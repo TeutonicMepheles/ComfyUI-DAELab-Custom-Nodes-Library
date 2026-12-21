@@ -173,6 +173,15 @@ class QwenTests(unittest.TestCase):
             self.generate()
         self.queue.put.assert_not_called()
 
+    def test_native_cancel_pauses_only_own_local_job(self):
+        path = self.saved_job()
+        self.queue.get_history.return_value = {'own-prompt': {'status': {
+            'status_str': 'error', 'messages': [('execution_interrupted', {})]}}}
+        with self.assertRaises(self.base.LocalExecutionPaused):
+            self.generate()
+        self.assertEqual(json.loads(path.read_text('utf-8'))['phase'], 'paused')
+        self.queue.put.assert_not_called()
+
     def test_pause_targets_only_own_prompt_and_skips_enqueue(self):
         self.adapter.prompt_id = 'own-prompt'
         self.queue.delete_queue_item.return_value = False

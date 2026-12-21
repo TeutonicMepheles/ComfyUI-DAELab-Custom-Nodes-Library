@@ -1,5 +1,6 @@
 import test from 'node:test';
 import {badgeText} from '../web/badge_ui_text.mjs';
+import {waitForNativeHistory} from '../web/badge_execution_87_queue.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalizeImageSelection,buildImageViewPath} from '../web/app_mode_load_image_preview_model.mjs';
@@ -13,7 +14,7 @@ const body=source.slice(source.indexOf('    const {app}'),source.lastIndexOf('}'
     .replace(/^    const \{(?:app|api|getBadgeNativeQueue)\} = await import\([^\n]+\);\r?\n/gm,'');
 const run=new (Object.getPrototypeOf(async function(){}).constructor)(
     'graph','pixels','cancelled','regenerate','allowGenerate','app','api','getBadgeNativeQueue',
-    'queueBadge87','promptForRequest','normalizeImageSelection','buildImageViewPath','Image','document','loadModelAccess','findAccessModel','selectedBadgeModel','badgeText',body);
+    'queueBadge87','promptForRequest','normalizeImageSelection','buildImageViewPath','Image','document','loadModelAccess','findAccessModel','selectedBadgeModel','badgeText','waitForNativeHistory',body);
 async function fixture(allowGenerate, cached=false, model='matched-image') {
     let submissions=0;
     const image={filename:'target.png',subfolder:'',type:'input'};
@@ -26,7 +27,7 @@ async function fixture(allowGenerate, cached=false, model='matched-image') {
         normalizeImageSelection,buildImageViewPath,
         class {naturalWidth=32;naturalHeight=32;async decode(){}},
         {createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({ready:true})})})},
-        async()=>({defaultModel:'matched-image',models:[{id:'matched-image'}]}),findAccessModel,selectedBadgeModel,badgeText);
+        async()=>({defaultModel:'matched-image',models:[{id:'matched-image'}]}),findAccessModel,selectedBadgeModel,badgeText,waitForNativeHistory);
     return {submissions,result};
 }
 test('entering a map source without a saved map cannot submit GPT work',async()=>{

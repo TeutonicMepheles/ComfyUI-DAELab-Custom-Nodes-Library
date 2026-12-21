@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import base64
+import errno
 import io
 import json
 from pathlib import Path
@@ -73,7 +74,7 @@ async def ensure_unloaded():
 
 @asynccontextmanager
 async def native_admission():
-    """Guard every native enqueue, including internal table submissions."""
+    """Guard local and unclassified enqueues, including internal table submissions."""
     async with admission():
         if _quarantined or lock_path().with_suffix('.quarantine').exists():
             await ensure_unloaded()
@@ -85,6 +86,11 @@ async def gpu_middleware(req, handler):
     if req.method != 'POST' or req.path not in ('/prompt', '/api/prompt'):
         return await handler(req)
     try:
+        policy = getattr(_server, '_daelab_cloud_queue', None)
+        if policy is not None:
+            response = await policy.submit_if_cloud(req, handler)
+            if response is not None:
+                return response
         async with native_admission():
             return await handler(req)
     except ValueError as error:
@@ -99,6 +105,36 @@ def image_payload(data_url):
     return base64.b64encode(output.getvalue()).decode()
 
 
+def final_text(raw):
+    if not isinstance(raw, str):
+        return ''
+    text = raw.rsplit('</think>', 1)[-1].replace('<|im_end|>', '').replace('<|endoftext|>', '')
+    return '' if '<think' in text or '<|' in text else text.strip()
+
+
+async def check_primary_queue():
+    """Respect another Desktop host when present. A closed port is a standalone install."""
+    if getattr(_server, 'port', 8000) == 8000:
+        return
+    error = '无法确认主服务队列状态，请检查本机 8000 端口后重试'
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5), trust_env=False) as session:
+            async with session.get('http://127.0.0.1:8000/queue', allow_redirects=False) as response:
+                if response.status != 200:
+                    raise ValueError(error)
+                queue = await response.json()
+    except aiohttp.ClientConnectorError as exc:
+        if isinstance(exc.os_error, ConnectionRefusedError) or exc.os_error.errno == errno.ECONNREFUSED:
+            return
+        raise ValueError(error) from None
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        raise ValueError(error) from None
+    if not isinstance(queue, dict) or not all(isinstance(queue.get(k), list) for k in ('queue_running', 'queue_pending')):
+        raise ValueError(error)
+    if queue['queue_running'] or queue['queue_pending']:
+        raise ValueError('主服务正在生图，请完成后重试')
+
+
 async def _generate(text, instructions, image, context_tokens=8192, max_output_tokens=768):
     global _active
     async with admission():
@@ -107,15 +143,11 @@ async def _generate(text, instructions, image, context_tokens=8192, max_output_t
         if _server is None:
             raise ValueError('本地 Qwen 调度器尚未初始化')
         running, pending = _server.prompt_queue.get_current_queue()
-        if running or pending:
+        policy = getattr(_server, '_daelab_cloud_queue', None)
+        busy = policy.local_busy((*running, *pending)) if policy else bool(running or pending)
+        if busy:
             raise ValueError('分镜或其他生图任务正在运行，请完成后再使用本地 Qwen；未提交模型请求')
-        # Other ComfyUI instances must also respect the production queue.
-        if getattr(_server, 'port', 8000) != 8000:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5), trust_env=False) as session:
-                async with session.get('http://127.0.0.1:8000/queue') as response:
-                    queue = await response.json()
-                    if queue['queue_running'] or queue['queue_pending']:
-                        raise ValueError('主服务正在生图，请完成后重试')
+        await check_primary_queue()
         _active = True
         lock_path().with_suffix('.quarantine').touch()
         try:
@@ -130,8 +162,8 @@ async def _generate(text, instructions, image, context_tokens=8192, max_output_t
                 result = await request('/api/generate', body)
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 raise ValueError('本地 Qwen 连接失败或超时，结果未知；未自动重试') from None
-            output = result.get('response', '')
-            if not result.get('done') or result.get('done_reason') != 'stop' or not output.strip():
+            output = final_text(result.get('response'))
+            if not result.get('done') or result.get('done_reason') != 'stop' or not output:
                 raise ValueError('本地 Qwen 结果未完整生成，未应用；请显式重新生成')
             return {'result': output, 'model': MODEL, 'provider': 'qwen',
                     'usage': {key: result.get(key) for key in ('prompt_eval_count', 'eval_count', 'total_duration')}}

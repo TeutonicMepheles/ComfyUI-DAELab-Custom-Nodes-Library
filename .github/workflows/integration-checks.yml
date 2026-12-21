@@ -28,7 +28,7 @@ jobs:
           tests/video*.test.mjs tests/live_chain.test.mjs
           tests/dynamic_widget_lifecycle.test.mjs tests/app_mode_bypass_model.test.mjs
           tests/task_snapshots.test.mjs tests/badge_color_map_87.test.mjs
-          tests/badge_execution_87_queue.test.mjs
+          tests/badge_execution_87_queue.test.mjs tests/badge_local_generate_87.test.mjs
       - name: Mocked generation bridge and table backend
         # Match the locally validated media/HTTP dependencies; no model runtime.
         run: |

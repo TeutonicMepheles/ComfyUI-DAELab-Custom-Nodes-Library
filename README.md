@@ -135,6 +135,8 @@ node --test tests/*.test.mjs
 
 遮罩交互可在隔离 ComfyUI 上使用 Playwright 验证。将 `COMFY_URL` 指向隔离实例后运行 `node tools/exhibition_element_ui_lint.cjs --mask-gestures`。测试覆盖两套工作流的擦除、撤销、顶点编辑、二值导出和保存重载。
 
+徽章调用基线、App Mode 检查与跨页签任务恢复的验证范围和复跑命令见[回归记录](docs/validation/cnl-regression-20261221.md)。
+
 完整编译检查请在 ComfyUI 根目录执行：
 
 ```powershell

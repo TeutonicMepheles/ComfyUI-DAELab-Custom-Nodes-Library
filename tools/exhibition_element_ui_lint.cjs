@@ -19,16 +19,20 @@ const v2WorkflowPath = configuredV2Workflow || path.join(
 const imageNames = new Set([
     ...workflow.nodes.filter(node => [674, 735].includes(node.id)),
     ...badgeWorkflow.nodes.filter(node => [1, 2].includes(node.id)),
-].map(node => node.widgets_values[0]));
+].map(node => node.widgets_values[0]).filter(Boolean));
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><path fill="#17678b" d="M0 0h320v200H0z"/><circle cx="160" cy="100" r="48" fill="#fff"/></svg>';
 const referenceEmptyText = '拖入或从上方选项按钮上传参考图';
 const uploadedName = 'ui-lint-reference.png';
 imageNames.add(uploadedName);
+const uploadReference = scope => scope.locator('input[type="file"]').setInputFiles({
+    name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
+});
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const visible = (locator) => locator.waitFor({ state: 'visible' });
 const hidden = (locator) => locator.waitFor({ state: 'hidden' });
 const stage = (page, name) => page.getByRole('tab', { name, exact: true });
 const generationSettings = scope => scope.getByRole('button', { name: /^生成配置(?:，|$)/ });
+const readyToEdit = scope => visible(scope.getByRole('button', { name: '开始修改', exact: true, disabled: false }));
 
 async function dragPreview(page, handle, delta) {
     await handle.evaluate(element => element.scrollIntoView({ block: 'center' }));
@@ -60,6 +64,30 @@ async function checkFullWidthPrimary(panel, label) {
         return Math.abs(actionBounds.left - cardBounds.left) <= 1 &&
             Math.abs(actionBounds.right - cardBounds.right) <= 1;
     }), `${label} must sit directly in the panel, align with its cards, and retain its status line.`);
+}
+
+async function checkLocalGeneration(panel) {
+    const config = panel.locator(':scope > .cnl-generation-panel');
+    const action = button(config, '开始修改');
+    await visible(action);
+    await visible(generationSettings(config));
+    await visible(config.getByRole('combobox', { name: '模型', exact: true }));
+    assert.ok(await action.evaluate(control => {
+        const container = control.closest('.cnl-generation-panel');
+        const card = container.parentElement.querySelector(':scope > .cnl-edit-card');
+        const estimate = control.previousElementSibling;
+        const status = container.querySelector(':scope > .cnl-generation-status[role="status"]');
+        if (!card || !status || !estimate?.matches('.cnl-generation-price')) return false;
+        const descriptions = control.getAttribute('aria-describedby')?.split(/\s+/);
+        const bounds = container.getBoundingClientRect();
+        const {left, right} = card.getBoundingClientRect();
+        const submit = control.getBoundingClientRect(), price = estimate.getBoundingClientRect();
+        return descriptions?.includes(status.id) && descriptions.includes(estimate.id)
+            && Math.abs(bounds.left - left) <= 1 && Math.abs(bounds.right - right) <= 1
+            && container.scrollWidth <= container.clientWidth + 1
+            && price.width > 0 && price.left >= left && price.right <= submit.left && submit.right <= right
+            && price.top < submit.bottom && price.bottom > submit.top;
+    }), 'The local generation panel must align with its cards and keep the price, action and status together.');
 }
 
 async function checkCutoutModel(editor, name, description) {
@@ -130,18 +158,30 @@ async function openAppMode(page, data, localEditor = false, workflowPath = null)
         }, {data, workflowPath});
         await page.waitForFunction(path=>globalThis.comfyAPI.app.app.extensionManager.workflow.activeWorkflow?.path===path,workflowPath);
     } else {
-        await page.evaluate(data=>globalThis.comfyAPI.app.app.loadGraphData(data,true,true),data);
+        // rootGraph exists before the host's canvas and first workflow are ready.
+        await page.waitForFunction(() => Boolean(globalThis.comfyAPI?.app?.app?.extensionManager?.workflow?.activeWorkflow
+            && globalThis.comfyAPI.app.app.rootGraph?.getNodeById), undefined, { timeout: 60000 });
+        await page.evaluate(async data => {
+            const app = globalThis.comfyAPI.app.app;
+            const probe = data.nodes[0].id;
+            const previous = app.rootGraph.getNodeById(probe);
+            await app.loadGraphData(data, true, true);
+            if (previous && app.rootGraph.getNodeById(probe) === previous) {
+                throw new Error('The host did not replace the previous graph.');
+            }
+        }, data);
     }
-    if (localEditor) {
-        // The host may assign a new graph ID after load. The local editor is keyed by its saved marker.
-        await page.waitForFunction(({kind, local}) => {
-            const graph = globalThis.comfyAPI.app.app.rootGraph;
-            const marker = graph.extra?.daelabImageEditingV1;
-            return marker?.kind === kind && marker.local === local;
-        }, data.extra.daelabImageEditingV1);
-    } else {
-        await page.waitForFunction(id => globalThis.comfyAPI.app.app.rootGraph.id === id, data.id);
-    }
+    // Reopening a serialized workflow in a second tab can give it a fresh graph ID.
+    // Verify the workflow contract and the actual restored nodes on both loads.
+    const marker = data.extra?.daelabImageEditingV1;
+    if (localEditor) assert.ok(marker, 'An editor workflow needs its local node marker.');
+    await page.waitForFunction(({nodes, kind, local, id}) => {
+        const app = globalThis.comfyAPI.app.app;
+        const graph = app.rootGraph;
+        const actual = graph.extra?.daelabImageEditingV1;
+        return !app.configuringGraph && (kind ? actual?.kind === kind && actual.local === local : graph.id === id)
+            && nodes.every(([nodeId, type]) => graph.getNodeById(nodeId)?.type === type);
+    }, {nodes: data.nodes.map(({id, type}) => [id, type]), kind: marker?.kind, local: marker?.local, id: data.id});
     if (!(await page.getByTestId('linear-widgets').isVisible())) {
         await toggleAppMode(page);
     }
@@ -333,11 +373,16 @@ async function checkExhibitionStages(page) {
     await selectFeature('视角转换', ':699:camera_preview');
     await hidden(root.locator('[data-widget-key$=":699:horizontal_angle"]'));
     for (const [name, options] of [
-        ['局部修改', ['图片替换', '材质替换', '语义描述'].map(option => button(root, option))],
+        ['局部修改', ['图片替换', '语义描述'].map(option => button(root, option))],
         ['抠图', [stage(page, '识别物体抠图'), stage(page, '主体物抠图')]],
     ]) {
         await stage(page, name).click();
         await visible(root.locator('.cnl-image-editing'));
+        if (name === '局部修改') {
+            const material = button(root, '材质替换');
+            await visible(material);
+            assert.ok(await material.isDisabled(), 'Exhibition does not offer material replacement.');
+        }
         assert.equal(await root.getByTestId('app-mode-widget-item').filter({ visible: true }).count(), 0,
             name + ' must render its own controls.');
         for (const option of options) {
@@ -460,7 +505,7 @@ async function checkBadgeNativeChrome(page) {
 
         await stage(page, '局部修改').click();
         await visible(root.locator('.cnl-image-editing'));
-        await checkFullWidthPrimary(root.locator('.cnl-image-editing[data-stage="local"]'), '开始修改');
+        await checkLocalGeneration(root.locator('.cnl-image-editing[data-stage="local"]'));
         for (const name of ['选择修改位置', '修改内容']) await checkSectionTitle(root.getByRole('heading', { name }));
         await button(root, '遮罩').click();
         for (const name of ['颜色', '多边形', '标注']) {
@@ -692,20 +737,49 @@ async function checkCopy(page, name) {
     console.log('PASS UI-LINT-03 ' + name + '：空闲生成' + (name === '徽章' ? '和提示词' : '') + '没有冗余文案。');
 }
 
+async function checkEmptyReference(scope, preview, clear) {
+    await hidden(preview);
+    await visible(scope.getByText(referenceEmptyText, { exact: true }));
+    assert.ok(await clear.isDisabled());
+    assert.equal(await scope.locator('.cnl-reference-filename').textContent(), '');
+}
+
+async function prepareBadgeReference(card) {
+    const original = badgeWorkflow.nodes.find(node => node.id === 1).widgets_values[0];
+    const preview = card.getByRole('img', { name: '底图' });
+    if (!original) {
+        // Shipped templates start blank. Exercise the empty state and the actual file input.
+        await checkEmptyReference(card, preview, button(card, '移除'));
+        await uploadReference(card);
+    }
+    await visible(preview);
+    return original || uploadedName;
+}
+
 async function checkReferenceControls(page, card, exhibition) {
     const title = button(card, '底图选择');
     await visible(title);
     if (await title.getAttribute('aria-expanded') === 'false') await title.press('Enter');
     await visible(button(card, '上传 / 替换图片'));
     await hidden(button(card, '下载图片'));
+    const original = exhibition ? workflow.nodes.find(node => node.id === 674).widgets_values[0]
+        : await prepareBadgeReference(card);
+    if (exhibition) {
+        // The legacy fixture's synthetic /view asset must also be available for reselection.
+        await page.evaluate(name => {
+            const widget = globalThis.comfyAPI.app.app.rootGraph.getNodeById(674).widgets.find(w => w.name === 'image');
+            if (widget.value !== name) throw new Error('Unexpected initial space reference.');
+            if (!widget.options.values.includes(name)) widget.options.values.push(name);
+        }, original);
+    }
     const browse = button(card, '浏览已上传图片');
     await browse.click();
     const dialog = card.getByRole('dialog', { name: '选择已上传图片' });
     const search = dialog.getByRole('searchbox', { name: '搜索已上传图片' });
     await visible(search);
     assert.equal(await search.evaluate(el => el === document.activeElement), true);
-    await search.fill(exhibition ? 'bg.jpg' : 'BaseColor.png');
-    await visible(dialog.locator('button[aria-pressed="true"]'));
+    await search.fill(original);
+    await visible(button(dialog, original).and(dialog.locator('[aria-pressed="true"]')));
     await search.press('Escape');
     await hidden(dialog);
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '浏览已上传图片');
@@ -726,11 +800,11 @@ async function checkReferenceControls(page, card, exhibition) {
         .widgets.find(widget => widget.name === 'image').value === name, uploadedName);
     await visible(card.locator('img[src*="' + uploadedName + '"]'));
     await browse.click();
-    await search.fill('bg.jpg');
-    await button(dialog, 'bg.jpg').click();
+    await search.fill(original);
+    await button(dialog, original).click();
     await hidden(dialog);
-    await page.waitForFunction(() => globalThis.comfyAPI.app.app.rootGraph.getNodeById(674)
-        .widgets.find(widget => widget.name === 'image').value === 'bg.jpg');
+    await page.waitForFunction(name => globalThis.comfyAPI.app.app.rootGraph.getNodeById(674)
+        .widgets.find(widget => widget.name === 'image').value === name, original);
     console.log('PASS 展厅参考图：折叠、素材库、上传后预览及重新选图。');
 }
 
@@ -759,7 +833,7 @@ async function checkBadge(page) {
     await openAppMode(page, badgeWorkflow);
     await checkBadgeStageTabs(page);
     await checkCopy(page, '徽章');
-    await checkReferenceControls(page, root, false);
+    await checkReferenceControls(page, root.locator('.badge-base-original'), false);
     await checkTypography(page, '徽章');
     await checkBadgeNativeChrome(page);
 }
@@ -833,23 +907,16 @@ async function checkBadgeImageRemoval(page) {
     const buildClear = button(reference, '移除');
     const localClear = button(editBase, '移除');
     const localRun = button(root, '开始修改');
-    const upload = scope => scope.locator('input[type="file"]').setInputFiles({
-        name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
-    });
-    const checkEmpty = async (scope, preview, clear) => {
-        await hidden(preview);
-        await visible(scope.getByText(referenceEmptyText, { exact: true }));
-        assert.ok(await clear.isDisabled());
-        assert.equal(await scope.locator('.cnl-reference-filename').textContent(), '');
-    };
 
     await build.click();
     const heading = button(reference, '底图选择');
     if (await heading.getAttribute('aria-expanded') === 'false') await heading.press('Enter');
-    await visible(buildPreview);
+    await prepareBadgeReference(reference);
     await local.click();
-    await upload(editBase);
+    await uploadReference(editBase);
     await visible(localPreview);
+    await button(root, '语义描述').click();
+    await readyToEdit(root);
     for (const [tab, scope, clear] of [[build, reference, buildClear], [local, editBase, localClear]]) {
         await tab.click();
         await visible(clear);
@@ -857,27 +924,28 @@ async function checkBadgeImageRemoval(page) {
         assert.ok(await scope.locator('.cnl-reference-toolbar').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     }
     await localClear.press('Enter');
-    await checkEmpty(editBase, localPreview, localClear);
+    await checkEmptyReference(editBase, localPreview, localClear);
     assert.ok(await localRun.isDisabled());
     assert.ok(await button(editBase, '上传底图').evaluate(node => node.matches(':focus-visible')));
     await build.click();
     await visible(buildPreview);
     await buildClear.press('Enter');
-    await checkEmpty(reference, buildPreview, buildClear);
+    await checkEmptyReference(reference, buildPreview, buildClear);
     assert.ok(await button(reference, '上传 / 替换图片').evaluate(node => node.matches(':focus-visible')));
 
     const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
     await openAppMode(page, saved);
     await build.click();
-    await checkEmpty(reference, buildPreview, buildClear);
-    await upload(reference);
+    await checkEmptyReference(reference, buildPreview, buildClear);
+    await uploadReference(reference);
     await visible(buildPreview);
     assert.ok(await buildClear.isEnabled());
     await local.click();
-    await checkEmpty(editBase, localPreview, localClear);
-    await upload(editBase);
+    await checkEmptyReference(editBase, localPreview, localClear);
+    await uploadReference(editBase);
     await visible(localPreview);
     assert.ok(await localClear.isEnabled());
+    await readyToEdit(root);
     console.log('PASS 徽章：生成底图与局部修改底图可独立移除，保存重开后保持清空并能重新选图。');
 }
 
@@ -970,7 +1038,8 @@ async function checkThemeReopen(page, data) {
 async function checkExhibitionV2(page) {
     assert.ok(existsSync(v2WorkflowPath),
         'The v2 workflow is unavailable. Set CNL_EXHIBITION_V2_WORKFLOW to the delivered template path.');
-    await openAppMode(page, readWorkflow(v2WorkflowPath));
+    const data = readWorkflow(v2WorkflowPath);
+    await openAppMode(page, data);
     const root = page.getByTestId('linear-widgets');
     const labels = ['效果图生成', '局部修改', '元素抠图', '转视角'];
     const tabs = page.getByRole('tablist', { name: '展厅阶段' });
@@ -998,9 +1067,7 @@ async function checkExhibitionV2(page) {
     const cards = referenceLabels.map(reference);
     const previews = cards.map((card, index) => card.getByAltText(referenceLabels[index], { exact: true }));
     for (const card of cards) {
-        await card.locator('input[type="file"]').setInputFiles({
-            name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
-        });
+        await uploadReference(card);
         await visible(card.locator('img[src*="' + uploadedName + '"]'));
     }
     const theme = button(root, '主题模板');
@@ -1037,6 +1104,12 @@ async function checkExhibitionV2(page) {
             const controls = template.querySelectorAll('button, select, input, textarea, .gpt-image-preset-color-opacity');
             for (const control of controls) {
                 const rect = control.getBoundingClientRect();
+                // V2 uses the generation prompt. Its superseded details field is intentionally hidden.
+                if (control.matches('textarea[id^="seedream-additional-details-"]')) {
+                    if (control.getClientRects().length) throw new Error('V2 exposed the redundant details field.');
+                    continue;
+                }
+                if (!rect.width || !rect.height) throw new Error('Missing template control: ' + control.outerHTML.slice(0, 90));
                 if (rect.left < config.left || rect.right > config.right || rect.bottom > detailBottom) {
                     throw new Error(`Template control ${control.ariaLabel || control.name || control.textContent || control.type} overflows the configuration card.`);
                 }
@@ -1048,12 +1121,23 @@ async function checkExhibitionV2(page) {
             `References and generation must share the 12px content inset plus border, got ${insets}.`);
         assert.ok(await template.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
             'The expanded theme controls must fit within the card inset.');
-        for (const preview of previews) {
+        for (const [index, preview] of previews.entries()) {
+            const key = index === 0 ? 'exhibition.space' : 'exhibition.other';
+            const height = data.extra.daelabGenerationUiV1?.previewHeights?.[key];
+            if (height) await assertHeight(cards[index].locator('.cnl-expo-reference-frame'), height);
             assert.ok(await preview.evaluate(img => {
                 const rect = img.getBoundingClientRect();
                 const frame = img.parentElement.getBoundingClientRect();
-                return img.naturalWidth > 0 && Math.abs(rect.height - rect.width * img.naturalHeight / img.naturalWidth) <= 1 &&
-                    rect.left >= frame.left && rect.right <= frame.right;
+                if (!img.naturalWidth || !img.naturalHeight || !rect.width || !rect.height ||
+                    rect.left < frame.left - 1 || rect.right > frame.right + 1 ||
+                    rect.top < frame.top - 1 || rect.bottom > frame.bottom + 1) return false;
+                // A resized frame letterboxes the image inside a full-size CSS box.
+                if (img.parentElement.hasAttribute('data-cnl-preview-sized')) {
+                    const style = getComputedStyle(img);
+                    return style.objectFit === 'contain' && style.objectPosition === '50% 50%' &&
+                        Math.abs(rect.width - frame.width) <= 2 && Math.abs(rect.height - frame.height) <= 2;
+                }
+                return Math.abs(rect.height - rect.width * img.naturalHeight / img.naturalWidth) <= 1;
             }), 'The reference image must fit without stretching at ' + sidebar + 'px.');
         }
         await checkBuildCardOrder(root);
@@ -1082,8 +1166,7 @@ async function checkExhibitionV2(page) {
     await tab(labels[1]).click();
     await assertSelected(labels[1]);
     const localEditor = root.locator('.cnl-image-editing[data-stage="local"]');
-    await visible(button(localEditor, '开始修改'));
-    await visible(localEditor.getByRole('combobox', { name: '模型', exact: true }));
+    await checkLocalGeneration(localEditor);
     const localSettings = generationSettings(localEditor);
     await visible(localSettings);
     assert.match(await localSettings.getAttribute('aria-label'), /4 张/);
@@ -1218,6 +1301,8 @@ async function checkExhibitionMissingEditorAnchors(page, root, tab) {
     const snapshot = await readGraph();
     data.nodes = data.nodes.filter(node => !anchorIds.has(node.id));
     await openAppMode(page, data);
+    assert.ok(await page.evaluate(ids => ids.every(id => !globalThis.comfyAPI.app.app.rootGraph.getNodeById(id)),
+        [...anchorIds]), 'This check requires both auxiliary nodes to be absent.');
     await tab('局部修改').click();
     await visible(root.getByRole('heading', { name: '选择修改位置' }));
     await root.locator('.cnl-edit-base-preview input[type="file"]').first().setInputFiles({
@@ -1249,6 +1334,36 @@ async function checkExhibitionMissingEditorAnchors(page, root, tab) {
     }
     assert.deepEqual((await readGraph()).references, snapshot.references, 'Clearing an editor image must preserve the build references.');
     console.log('PASS 展厅新版：底图辅助节点缺失时，局部修改和元素抠图仍能打开并保留各自的底图。');
+}
+
+async function checkEditorModes(page, workflow, editor, polygon) {
+    const marker = workflow.extra.daelabImageEditingV1;
+    const hasAnchor = workflow.nodes.some(node => node.id === marker.local);
+    if (!hasAnchor) assert.equal(marker.kind, 'exhibition', 'The badge editor needs its local node.');
+    const target = hasAnchor ? marker.local : marker.sources.local;
+    // V2 uses the space source, whose group controller reverts direct mode edits.
+    const setMode = async mode => {
+        await page.evaluate(({target, hasAnchor, mode}) => {
+            const graph = globalThis.comfyAPI.app.app.rootGraph;
+            if (hasAnchor) {
+                graph.getNodeById(target).mode = mode;
+            } else {
+                const hierarchy = graph.getNodeById(928).daelabBooleanHierarchyV1;
+                if (!hierarchy.setItemValue('48d30b91-fe23-4a5c-b766-904f29b2dd5d', mode === 0)) {
+                    throw new Error('The space group did not change.');
+                }
+            }
+        }, {target, hasAnchor, mode});
+        await page.waitForFunction(({target, mode}) =>
+            globalThis.comfyAPI.app.app.rootGraph.getNodeById(target).mode === mode, {target, mode});
+    };
+    for (const mode of hasAnchor ? [4, 2] : [4]) {
+        await setMode(mode);
+        await hidden(editor);
+        await setMode(0);
+        await visible(editor);
+        assert.equal(await polygon.getAttribute('aria-pressed'), 'true');
+    }
 }
 
 async function checkLocalMaskToolbar(page, workflow, name) {
@@ -1300,7 +1415,16 @@ async function checkLocalMaskToolbar(page, workflow, name) {
         const style = getComputedStyle(element.querySelector('.cnl-edit-button-label') ?? element);
         return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
     });
-    assert.deepEqual(await typography(preview), await typography(brush));
+    const checkToolbarType = async compact => {
+        const width = await brush.evaluate(node => node.closest('.cnl-edit-drawing-tools').getBoundingClientRect().width);
+        if (compact != null) assert.equal(width < 300, compact, 'Exercise both brush typography breakpoints.');
+        const [font, size, weight, line] = await typography(preview);
+        assert.match(font, /DAELab PuHuiTi 3/);
+        assert.deepEqual([size, weight, line], ['14px', '500', '21px']);
+        assert.deepEqual(await typography(brush), width < 300
+            ? [font, '12px', '500', '18px'] : [font, size, weight, line]);
+    };
+    await checkToolbarType();
     await editor.locator('.cnl-edit-base-preview:not(.cnl-edit-replacement) input[type="file"]').setInputFiles({
         name: uploadedName, mimeType: 'image/png', buffer: Buffer.from(image),
     });
@@ -1317,6 +1441,7 @@ async function checkLocalMaskToolbar(page, workflow, name) {
         await page.setViewportSize({ width, height });
         await resizeSidebar(page, sidebar);
         await visible(generationSettings(editor));
+        await checkToolbarType(sidebar === 340);
         await checkEditSegments(3);
         await replace.press('Enter');
         await visible(editor.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText }));
@@ -1359,6 +1484,7 @@ async function checkLocalMaskToolbar(page, workflow, name) {
         }
         await semantic.click();
         await visible(editor.getByRole('textbox', { name: '修改描述' }));
+        await readyToEdit(editor);
         await checkEditSegments(3);
         for (const method of [color, polygon]) {
             await method.click();
@@ -1452,27 +1578,20 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await button(editor, '遮罩').click();
     await polygon.click();
 
-    for (const mode of [4, 2]) {
-        await page.evaluate(mode => {
-            const graph = globalThis.comfyAPI.app.app.rootGraph;
-            graph.getNodeById(graph.extra.daelabImageEditingV1.local).mode = mode;
-        }, mode);
-        await hidden(editor);
-        await page.evaluate(() => {
-            const graph = globalThis.comfyAPI.app.app.rootGraph;
-            graph.getNodeById(graph.extra.daelabImageEditingV1.local).mode = 0;
-        });
-        await visible(editor);
-        await pressed(polygon, true);
+    await checkEditorModes(page, workflow, editor, polygon);
+    if (name === '徽章') {
+        await material.click();
+        await materialOptions.first().press('ArrowLeft');
+        assert.equal(await materialOptions.last().getAttribute('aria-selected'), 'true');
+        await materialOptions.last().press('ArrowRight');
+        assert.equal(await materialOptions.first().getAttribute('aria-selected'), 'true');
+        await materialOptions.first().press('ArrowRight');
+        assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
+        assert.ok(await materialOptions.nth(1).evaluate(node => node.matches(':focus-visible')));
+    } else {
+        assert.ok(await material.isDisabled());
+        await hidden(materialList);
     }
-    await material.click();
-    await materialOptions.first().press('ArrowLeft');
-    assert.equal(await materialOptions.last().getAttribute('aria-selected'), 'true');
-    await materialOptions.last().press('ArrowRight');
-    assert.equal(await materialOptions.first().getAttribute('aria-selected'), 'true');
-    await materialOptions.first().press('ArrowRight');
-    assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
-    assert.ok(await materialOptions.nth(1).evaluate(node => node.matches(':focus-visible')));
     await replace.click();
     const saved = await page.evaluate(() => globalThis.comfyAPI.app.app.rootGraph.serialize());
     await toggleAppMode(page);
@@ -1486,9 +1605,14 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     await visible(editor.locator('.cnl-edit-replacement-empty').filter({ hasText: referenceEmptyText }));
     assert.ok(await button(editor, '开始修改').isDisabled());
     await checkEditSegments(3);
-    await material.click();
-    assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
-    assert.equal(await materialList.locator('[aria-selected="true"]').count(), 1);
+    if (name === '徽章') {
+        await material.click();
+        assert.equal(await materialOptions.nth(1).getAttribute('aria-selected'), 'true');
+        assert.equal(await materialList.locator('[aria-selected="true"]').count(), 1);
+    } else {
+        assert.ok(await material.isDisabled());
+        await hidden(materialList);
+    }
     await preview.press('Enter');
     assert.deepEqual(await maskPixels(), [dark, polygonStroke]);
     await color.click();
@@ -1896,6 +2020,7 @@ async function checkReplacementTabs(page, data, kind) {
             }
             await semantic.click();
             await visible(editor.getByRole('textbox', { name: '修改描述' }));
+            await readyToEdit(editor);
             assert.equal(await semantic.getAttribute('aria-pressed'), 'true');
         }
     }
@@ -1907,38 +2032,44 @@ async function checkReplacementTabs(page, data, kind) {
         await visible(materials);
         assert.equal(await material.getAttribute('aria-pressed'), 'true');
         assert.equal(await silver.getAttribute('aria-selected'), 'true');
+        await readyToEdit(editor);
     }
     console.log('PASS local material tabs, keyboard, wide/narrow, and annotation: ' + kind);
 }
 
 async function lint() {
     const browser = await chromium.launch({ headless: true });
+    const pageErrors = [];
     try {
         let submissions = 0;
         const routeRequest = route => {
             const request = route.request();
             const url = new URL(request.url());
+            if (url.origin !== base.origin) return route.abort();
             if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
-                if (url.origin === base.origin && /^\/(?:api\/)?settings(?:\/|$)/.test(url.pathname)) {
+                if (/^\/(?:api\/)?settings(?:\/|$)/.test(url.pathname)) {
                     return route.fulfill({ json: {} });
                 }
-                if (url.origin === base.origin && request.method() === 'POST' && url.pathname.endsWith('/upload/image')) {
+                // Recovery uses POST even for reads. Blocking the read disables
+                // editing and would make every missing-image assertion pass.
+                if (request.method() === 'POST' && /^\/(?:api\/)?daelab\/cnl\/edit-recovery$/.test(url.pathname)
+                    && request.postDataJSON().action === 'read') return route.continue();
+                if (request.method() === 'POST' && url.pathname.endsWith('/upload/image')) {
                     return route.fulfill({ json: { name: uploadedName, subfolder: '', type: 'input' } });
                 }
                 if (url.pathname.endsWith('/prompt')) submissions++;
                 return route.abort();
             }
-            if (url.origin === base.origin && url.pathname.endsWith('/view') && imageNames.has(url.searchParams.get('filename'))) {
+            if (url.pathname.endsWith('/view') && imageNames.has(url.searchParams.get('filename'))) {
                 return route.fulfill({ contentType: 'image/svg+xml', body: image });
             }
             return route.continue();
         };
         async function openTestPage() {
             const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' });
+            page.on('pageerror', error => pageErrors.push(error.stack || error.message));
             await page.route('**/*', routeRequest);
             await page.goto(base.href);
-            await page.waitForFunction(() => Boolean(globalThis.comfyAPI?.app?.app?.rootGraph?.getNodeById),
-                undefined, { timeout: 60000 });
             return page;
         }
         const page = await openTestPage();
@@ -1972,7 +2103,8 @@ async function lint() {
             return;
         }
         if (process.argv.includes('--mask-toolbar')) {
-            await checkLocalMaskToolbar(page, readWorkflow(v2WorkflowPath), '展厅');
+            await checkLocalMaskToolbar(page, workflow, '展厅');
+            await checkLocalMaskToolbar(await openTestPage(), readWorkflow(v2WorkflowPath), '展厅');
             await checkLocalMaskToolbar(page, badgeWorkflow, '徽章');
             assert.equal(submissions, 0, 'UI lint must not attempt generation.');
             return;
@@ -2101,6 +2233,7 @@ async function lint() {
         assert.equal(submissions, 0, 'UI lint must not attempt generation.');
     } finally {
         await browser.close();
+        assert.deepEqual(pageErrors, [], 'Uncaught exceptions in ComfyUI.');
     }
 }
 

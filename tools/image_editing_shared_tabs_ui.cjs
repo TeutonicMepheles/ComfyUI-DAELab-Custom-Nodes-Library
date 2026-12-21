@@ -11,14 +11,23 @@ const tag='receipt-tabs-'+randomUUID();
 const original='workflows/'+tag+'.json', copy='workflows/'+tag+'-copy.json';
 const base={filename:tag+'.png',subfolder:'',type:'input'};
 const ui=p=>p.locator('.cnl-image-editing[data-stage="local"]');
-const tasks=[],claims=[],acks=[],controls=[],historyReads=[];
+const tasks=[],claims=[],acks=[],controls=[],reconciles=[],pageErrors=[];
+const ackStatus = new Map();
 const done=new Set(), nativeIds=new Set();
+const running=new Set(), observedRunning=new Set();
 let dropNextResponse=false;
 let releaseFirst;
 const firstAck=new Promise(r=>{releaseFirst=r});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(test,message){const start=Date.now();while(Date.now()-start<30000){if(await test())return;await sleep(75)}throw Error(message)}
 function init(ctx){
+ ctx.on('page',page=>page.on('pageerror',error=>pageErrors.push(error.stack||error.message)));
+ ctx.on('response',response=>{
+  const req=response.request();
+  if(req.method()!=='POST'||!new URL(req.url()).pathname.endsWith('/daelab/cnl/edit-recovery'))return;
+  const body=req.postDataJSON();
+  if(body.action==='ack')ackStatus.set(body.claimId,response.status());
+ });
  return ctx.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url()),p=req.frame()?.page();
   if(u.origin!==host)return route.abort();
@@ -42,14 +51,28 @@ function init(ctx){
     return route.abort('failed');
    }
    if(tasks.length===1)await firstAck;
+   if(!done.has(id))running.add(id);
    return route.fulfill({json:{prompt_id:id,number:0,node_errors:{}}});
   }
   if(req.method()==='POST'&&['/queue','/interrupt'].includes(endpoint)){
-   controls.push([endpoint,req.postDataJSON()]);return route.fulfill({json:{}});
+   const payload=req.postDataJSON();
+   if(endpoint==='/interrupt')running.delete(payload.prompt_id);
+   controls.push([endpoint,payload]);return route.fulfill({json:{}});
   }
-  if(endpoint==='/queue'&&req.method()==='GET')return route.fulfill({json:{queue_pending:[],queue_running:[]}});
+  // Intercepted jobs have no native record. Keep /jobs and /queue consistent
+  // until interrupt, then let the host report the missing job and history.
+  if(endpoint.startsWith('/jobs/')&&req.method()==='GET'){
+   const id=endpoint.split('/').at(-1);
+   if(running.has(id)){
+    observedRunning.add(id);
+    return route.fulfill({json:{id,status:'in_progress'}});
+   }
+  }
+  if(endpoint==='/queue'&&req.method()==='GET'){
+   return route.fulfill({json:{queue_pending:[],queue_running:[...running].map(id=>[0,id,{},{},[]])}});
+  }
   if(endpoint.startsWith('/history/')){
-   const id=endpoint.split('/').at(-1);historyReads.push(id);
+   const id=endpoint.split('/').at(-1);
    if(nativeIds.has(id))return route.continue();
    return route.fulfill({json:done.has(id)?{[id]:{status:{completed:true,status_str:'success'},outputs:{90:{images:[base]}}}}:{}});
   }
@@ -57,6 +80,8 @@ function init(ctx){
    const body=req.postDataJSON();
    if(body.action==='claim')claims.push({id:body.claimId,scope:body.scope,page:p});
    if(body.action==='ack')acks.push(body.claimId);
+   if(body.action==='reconcile')reconciles.push({id:body.claimId,page:p});
+   assert.notEqual(body.action,'forget','Recovery must not discard a receipt.');
   }
   return route.continue();
  });
@@ -79,11 +104,21 @@ async function createFixtures(page){
  return data;
 }
 async function openDoc(p,data,name){
- await openAppMode(p,data,true);
- await p.evaluate(async({data,name})=>{const app=comfyAPI.app.app,w=app.extensionManager.workflow;await w.syncWorkflows();const f=w.getWorkflowByPath(name);if(!f)throw Error('saved workflow unavailable');await app.loadGraphData(data,true,true,f)}, {data,name});
- await p.waitForFunction(name=>comfyAPI.app.app.extensionManager.workflow.activeWorkflow?.path===name,name);
- if(!await p.getByTestId('linear-widgets').isVisible())await p.evaluate(()=>comfyAPI.app.app.extensionManager.command.execute('Comfy.ToggleLinear'));
+ await openAppMode(p,data,true,name);
  await stage(p,'局部修改').click();await visible(ui(p));
+}
+async function checkPending(page,id){
+ await until(()=>reconciles.some(row=>row.id===id&&row.page===page),'Missing automatic reconciliation for this tab');
+ await visible(button(ui(page),'开始修改'));
+ assert.ok(await button(ui(page),'开始修改').isDisabled(),'Pending edit must prevent resubmission.');
+ assert.equal(await ui(page).getByRole('button',{name:/查询原任务|结束跟踪/,includeHidden:true}).count(),0);
+ assert.equal((await journal(page,original)).id,id);
+}
+async function waitForResult(page,id){
+ await page.waitForFunction(id=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.some(r=>r.id===id+':0'),id);
+ const ids=await page.evaluate(()=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.map(x=>x.id));
+ assert.deepEqual(ids,[id+':0']);
+ return ids;
 }
 async function journal(p,name){
  return p.evaluate(async({name,node})=>{const r=await comfyAPI.api.api.fetchApi('/daelab/cnl/edit-recovery',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'read',scope:['file:'+name,'local',node]})});if(!r.ok)throw Error('host journal read '+r.status);return (await r.json()).task},{name,node:String(badge.extra.daelabImageEditingV1.local)});
@@ -95,27 +130,37 @@ async function main(){
   const ctx=await browser.newContext(options);await init(ctx);
   const a=await ctx.newPage(),b=await ctx.newPage();await Promise.all([setup(a),setup(b)]);
   const data=await createFixtures(a);await Promise.all([openDoc(a,data,original),openDoc(b,data,original)]);
+  // Both tabs must finish their initial receipt read before either can claim the edit.
+  await Promise.all([a,b].map(p=>visible(ui(p).getByRole('button',{name:'开始修改',exact:true,disabled:false}))));
   await Promise.all([a,b].map(p=>button(ui(p),'开始修改').click()));
   await until(()=>tasks.length===1&&claims.length===2,'two tabs did not compete for one claim');
+  const simultaneousClaims=claims.length;
   const winner=tasks[0].page,loser=winner===a?b:a,idA=tasks[0].id;
   const scope=['file:'+original,'local',String(badge.extra.daelabImageEditingV1.local)];
   assert.deepEqual(claims.map(c=>c.scope),[scope,scope]);assert.equal((await journal(loser,original)).id,idA);
-  // The old HTTP acknowledgement remains in flight while the user explicitly ends tracking and starts a new job.
-  await visible(button(ui(loser),'结束跟踪'));loser.once('dialog',dialog=>dialog.accept());
-  await button(ui(loser),'结束跟踪').click();
+  // Let the other tab recover the result before the original HTTP response arrives.
+  // Only a settled receipt permits a successor. No manual recovery controls exist.
+  await checkPending(loser,idA);
+  done.add(idA);
+  await waitForResult(loser,idA);
+  assert.equal((await journal(loser,original)).phase,'complete');
+  assert.equal(tasks.length,1);
+  assert.ok(!acks.includes(idA));
   await button(ui(loser),'开始修改').click();
   await until(()=>tasks.length===2,'new paid request was not intercepted');
   const idB=tasks[1].id;assert.notEqual(idA,idB);
   await until(async()=>(await journal(loser,original))?.phase==='sent','second receipt was not acknowledged');
-  releaseFirst();await until(()=>acks.includes(idA),'delayed first acknowledgement did not arrive');
-  await until(()=>button(ui(winner),'结束跟踪').isVisible(),'first callback did not settle');
+  releaseFirst();await until(()=>ackStatus.has(idA),'delayed first acknowledgement did not arrive');
+  assert.equal(ackStatus.get(idA),409,'The previous receipt cannot acknowledge a new edit.');
+  await checkPending(winner,idB);
   assert.equal((await journal(loser,original)).id,idB);
   assert.deepEqual(await winner.evaluate(()=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.map(x=>x.id)),[]);
   // A missing native history entry after interruption cannot settle a possibly billed request.
+  await until(()=>observedRunning.has(idB),'The simulated job never reached the running state.');
   await button(ui(loser),'停止修改').click();
   await until(()=>controls.some(([k,v])=>k==='/interrupt'&&v.prompt_id===idB),'missing targeted stop');
-  await visible(button(ui(loser),'查询原任务'));assert.equal((await journal(loser,original)).id,idB);
-  assert.equal(await button(ui(loser),'开始修改').isDisabled(),true);
+  assert.ok(controls.some(([path,data])=>path==='/queue'&&data.delete?.includes(idB)));
+  await checkPending(loser,idB);
   await ctx.close();
   const clean=await browser.newContext(options);await init(clean);const p=await clean.newPage();await setup(p);
   await p.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
@@ -123,11 +168,9 @@ async function main(){
   assert.equal(await journal(p,copy),null);
   await until(()=>button(ui(p),'开始修改').isEnabled(),'saved copy inherited a foreign claim');
   await openDoc(p,data,original);
-  await visible(button(ui(p),'查询原任务'));assert.equal(await button(ui(p),'开始修改').isDisabled(),true);
-  assert.equal((await journal(p,original)).id,idB);
-  done.add(idB);await button(ui(p),'查询原任务').click();
-  await p.waitForFunction(id=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.some(r=>r.id===id+':0'),idB);
-  const ids=await p.evaluate(()=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.map(x=>x.id));assert.deepEqual(ids,[idB+':0']);
+  await checkPending(p,idB);
+  done.add(idB);
+  const ids=await waitForResult(p,idB);
   assert.equal(tasks.length,2);assert.equal((await journal(p,original)).phase,'complete');
   // On another saved document, verify crash/reload before the browser receives
   // any acknowledgement. A fresh browser must recover the native CPU output.
@@ -141,15 +184,19 @@ async function main(){
   await clean.close();
   const fresh=await browser.newContext(options);await init(fresh);
   const afterLoss=await fresh.newPage();await setup(afterLoss);await openDoc(afterLoss,data,copy);
-  await afterLoss.waitForFunction(id=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history.some(r=>r.id===id+':0'),idC);
+  await waitForResult(afterLoss,idC);
   const receipt=await journal(afterLoss,copy);
   assert.equal(receipt.id,idC);assert.equal(receipt.promptId,idC);assert.equal(receipt.phase,'complete');
   const record=await afterLoss.evaluate(()=>comfyAPI.app.app.rootGraph.extra.daelabImageEditingV1.workspaces.local.history[0]);
   assert.equal(record.image.type,'output');
   assert.ok(record.image.filename.startsWith(tag));
   assert.equal(tasks.length,3);
+  assert.equal(claims.length,simultaneousClaims+2,'Each successor must issue exactly one claim.');
+  assert.equal(nativeIds.size,1);
+  assert.equal(running.size,0);
+  assert.deepEqual(pageErrors,[]);
   console.log(JSON.stringify({paidRequestsForwarded:0,interceptedSubmissions:tasks.length,nativeSyntheticPrompts:nativeIds.size,
-   simultaneousClaims:2,staleAckPreservedNewTask:true,missingHistoryAfterStopPreserved:true,copyHadNoClaim:true,
+   simultaneousClaims,staleAckStatus:ackStatus.get(idA),staleAckPreservedNewTask:true,missingHistoryAfterStopPreserved:true,copyHadNoClaim:true,
    freshContextRecovered:idB,historyRecords:ids.length,lostAckRecoveredNativeOutput:record.image.filename}));
  }finally{releaseFirst();await browser.close()}
 }

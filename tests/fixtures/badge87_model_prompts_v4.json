@@ -1,0 +1,75 @@
+{
+  "release": "badge87-material-opaque-v4",
+  "commit": "e040f50959e799b9e725ecc8a9ea916730ba0d7d",
+  "requests": "badge87_calls_baseline.json",
+  "cases": [
+    {
+      "generate": "8ab06e6ed5e8d1b6ac9d78669e73dfb504339ba06e34ebc79139f985ca7790cd",
+      "color_finish_0": "ac760f3cd19f7b11883bf640fab93d07c999cc4cd93073c57730d68331bcf393"
+    },
+    {
+      "generate": "6cee9d9a749afe7ec3f97dcc443b7dfc2ccc7d3bb358a9623f054f8510550986"
+    },
+    {
+      "generate": "5a49ddba24628ac105944def6bff64523770173b58c37317a04b5c29a2e25fd9",
+      "color_finish_0": "196994681019bb11da721299112ec7d7356df92c6ec5c5dbf8f9a8c134ee86c0"
+    },
+    {
+      "generate": "6cee9d9a749afe7ec3f97dcc443b7dfc2ccc7d3bb358a9623f054f8510550986"
+    },
+    {
+      "generate": "5a08e4f42bec9cfb574520f110b7b6b5a46234cdfc8553fc947359f4dda9a80c",
+      "color_finish_0": "e5c62f69822203dd43a254a611c1929e86a8bdb23124518a15295e0651335807"
+    },
+    {
+      "generate": "5a08e4f42bec9cfb574520f110b7b6b5a46234cdfc8553fc947359f4dda9a80c",
+      "color_finish_0": "e5c62f69822203dd43a254a611c1929e86a8bdb23124518a15295e0651335807"
+    },
+    {
+      "generate": "5a08e4f42bec9cfb574520f110b7b6b5a46234cdfc8553fc947359f4dda9a80c",
+      "color_finish_0": "5aa6f5d3932915bf4137e86969d29b5554e0c17a1df48a02036eefb55482f07f"
+    },
+    {
+      "generate": "5a08e4f42bec9cfb574520f110b7b6b5a46234cdfc8553fc947359f4dda9a80c"
+    },
+    {
+      "generate": "ac760f3cd19f7b11883bf640fab93d07c999cc4cd93073c57730d68331bcf393"
+    },
+    {
+      "generate": "ac760f3cd19f7b11883bf640fab93d07c999cc4cd93073c57730d68331bcf393"
+    },
+    {
+      "generate": "196994681019bb11da721299112ec7d7356df92c6ec5c5dbf8f9a8c134ee86c0"
+    },
+    {
+      "generate": "8e01fdbbd2a90ee0411a150d9860d544144aa5534f018acdd88a65059860301c"
+    },
+    {
+      "generate": "136c85c6bd693c28a99f2ba2c02a54d86f43d90c14bf4c65a4c31c4a2c7cd0a9"
+    },
+    {
+      "generate": "1be952e31d054253dfbfd3e5ecda476bb29465c997fabd35e0a80bfe3cd9f3a0",
+      "color_finish_0": "196994681019bb11da721299112ec7d7356df92c6ec5c5dbf8f9a8c134ee86c0"
+    },
+    {
+      "generate": "5ff0cb7b7fc8fb009890848619cdc50230def1ad72fc27d711d0641ae38b9cb9",
+      "color_finish_0": "ef1021a4a64e24223ca04fac12b03f5ac534dd3891cbf61aa520039e7f0a66c9"
+    },
+    {
+      "generate": "edf8616432299fe994bfcf20b2e1be1a82a4c9b3c9badd0183a0673324a3d240",
+      "color_finish_0": "ee208426c5342c66305117a12f855c5b6bdb5303457693f1b5aba663d606ca98"
+    },
+    {
+      "generate": "130d26c5b26c0e40ef3df3fd2a7953ffc892b5898e7cd254cda94701bacc25c6",
+      "color_finish_0": "ef1021a4a64e24223ca04fac12b03f5ac534dd3891cbf61aa520039e7f0a66c9"
+    },
+    {
+      "generate": "5f5099f64b068aca8228e23eb2fae9af7111c43c88b85efd442b44221d80812c",
+      "material_0_0": "dc19e4c6d681a52e575ccda3aa9e6ce6438b4249c0eea58f14a6d63350c23dd3",
+      "color_finish_0": "196994681019bb11da721299112ec7d7356df92c6ec5c5dbf8f9a8c134ee86c0"
+    },
+    {
+      "color_map": "386f1ab1e7ccfab407c8409e9bbfe33715a36fad56aa4255c08499644baacb9f"
+    }
+  ]
+}

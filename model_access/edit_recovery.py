@@ -1,9 +1,11 @@
 """Host-owned edit receipts. A single row is the current claim for a workflow stage."""
 import asyncio
 from contextlib import closing
+from functools import wraps
 import json
 from pathlib import Path
 import sqlite3
+from threading import RLock
 from time import time
 from uuid import UUID, uuid4
 
@@ -79,6 +81,7 @@ def _archive_reason(queue, claim, task, updated_at):
 class EditReceipts:
     def __init__(self, user_directory):
         self.session = str(uuid4())
+        self._dequeued = {}
         self.path = Path(user_directory) / "daelab" / "edit-recovery.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
@@ -104,11 +107,44 @@ class EditReceipts:
     def connect(self):
         return sqlite3.connect(self.path, timeout=5)
 
-    def _build(self, db, owner, key, row, action, claim, queue):
+    def observe_deletions(self, queue):
+        """Distinguish a native pending deletion from a missing history entry."""
+        if not isinstance(getattr(queue, "mutex", None), type(RLock())) or not isinstance(
+                getattr(queue, "queue", None), list):
+            return
+
+        def pending():
+            return {item[1] for item in queue.queue if isinstance(item, (tuple, list))
+                    and len(item) > 1 and isinstance(item[1], str)}
+
+        def observe(method):
+            @wraps(method)
+            def tracked(*args, **kwargs):
+                # Use only the native reentrant lock. Never acquire a database
+                # lock here, since reconciliation reads the queue inside a transaction.
+                with queue.mutex:
+                    before = pending()
+                    result = method(*args, **kwargs)
+                    for prompt_id in before - pending():
+                        self._dequeued[prompt_id] = True
+                    # Evicted entries fall back to the normal uncertainty window.
+                    while len(self._dequeued) > 1024:
+                        self._dequeued.pop(next(iter(self._dequeued)))
+                    return result
+            return tracked
+
+        for name in ("wipe_queue", "delete_queue_item"):
+            method = getattr(queue, name, None)
+            if callable(method):
+                setattr(queue, name, observe(method))
+
+    def _build(self, db, owner, key, row, action, claim, queue, reviewed):
         # An empty in-memory queue after a restart cannot establish what the
         # provider did. Tie a pending receipt to the lifetime of this host.
         same_session = row and json.loads(row[2]).get("session") == self.session
         if action == "build_claim":
+            if reviewed is not None and (not row or identifier(reviewed) != row[0]):
+                raise ChangedClaim("原任务已在其他窗口更新。")
             if row:
                 previous, phase, _ = row
                 state = _native_state(queue, previous)
@@ -116,17 +152,18 @@ class EditReceipts:
                     raise ChangedClaim("暂时无法核对上次生成任务，请稍后重试。")
                 if state == "active":
                     raise ChangedClaim("上次生成仍在队列中，请查看任务队列。")
-                if phase != "complete":
+                deleted = same_session and state == "missing" and previous in self._dequeued
+                if phase != "complete" and not deleted:
                     clock = db.execute("SELECT updated_at FROM edit_clock WHERE owner=? AND claim=?",
                                        (owner, previous)).fetchone()
                     if same_session and state == "missing" and (
                             not clock or clock[0] > int(time() * 1000) - MISSING_GRACE_MS):
                         raise ChangedClaim("上次提交尚未确认，请先核对任务队列和历史记录。")
-                    if phase == "sent":
-                        # An earlier page closed before acknowledging its receipt. Warn
-                        # once instead of posting again or applying an unrelated result.
+                    if phase == "sent" and reviewed != previous:
+                        # Reading a warning must not release the claim for other tabs.
                         return {"promptId": previous, "phase": phase}
-            if db.execute("SELECT 1 FROM edits WHERE owner=? AND claim=?", (owner, claim)).fetchone():
+            if claim in self._dequeued or db.execute(
+                    "SELECT 1 FROM edits WHERE owner=? AND claim=?", (owner, claim)).fetchone():
                 raise ChangedClaim("原任务已存在。")
             if db.execute("SELECT 1 FROM edit_archive WHERE owner=? AND claim=?", (owner, claim)).fetchone():
                 raise ChangedClaim("原任务已归档。")
@@ -146,7 +183,7 @@ class EditReceipts:
             if _native_state(queue, claim) in (None, "missing"):
                 raise ChangedClaim("生成结果尚未确认，请先核对任务队列和历史记录。")
             return {"promptId": claim, "phase": row[1]}
-        if (action == "build_checked" or (action == "build_ack" and same_session)) and row[1] in ("sent", "complete"):
+        if action == "build_ack" and same_session and row[1] in ("sent", "complete"):
             db.execute("UPDATE edits SET phase='complete' WHERE owner=? AND scope=?", (owner, key))
             return {"promptId": claim, "phase": "complete"}
         raise ChangedClaim("原任务状态已更新，本次操作未生效。")
@@ -167,7 +204,7 @@ class EditReceipts:
                 return {**json.loads(row[2]), "phase": row[1]} if row else None
             claim = identifier(body.get("claimId"))
             if scope[1] == "build" and scope[2] in GENERATION_STAGES:
-                return self._build(db, owner, key, row, action, claim, queue)
+                return self._build(db, owner, key, row, action, claim, queue, body.get("reviewedId"))
             if action == "claim":
                 if row and row[1] != "complete":
                     raise ChangedClaim("已有修改任务，正在同步任务状态。")

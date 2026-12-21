@@ -6,6 +6,7 @@ import { requestForStage as request88, promptForRequest as prompt88 } from './ba
 import { requestForStage as request87, promptForRequest as prompt87 } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { getRootGraphSafely } from './app_mode_bypass_model.mjs?v=20260911-88-1';
 import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
+import { settleBuild } from './build_submission.mjs';
 import { updateLocalTarget87 } from './badge_result_target_87.mjs?v=20260917-target87-1';
 import { accessModelReason, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 
@@ -93,9 +94,12 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
             throw new Error(failure?.exception_message || badgeText("execution_87.text_008"));
         }
         const images = history.outputs?.['113']?.images;
-        if (!(request.interaction_revision === 2 && stage === 'local' && !request.apply) && !images?.length) throw new Error(badgeText("execution_87.text_010"));
+        if (!(request.interaction_revision === 2 && stage === 'local' && !request.apply) && !mergeResultImages(images).length) throw new Error(badgeText("execution_87.text_010"));
         if (stage !== 'local' || request.apply) {
-            const publish = (target, local) => publishImages(target, stage, state, app, local, images, fingerprint, requestForStage);
+            const publish = (target, local) => {
+                publishImages(target, stage, state, app, local, images, fingerprint, requestForStage);
+                settleBuild(queued);
+            };
             if (isCurrent()) publish(graph, localSession);
             else if (owner !== graph) state.pendingResult = publish;
             else changed(state);

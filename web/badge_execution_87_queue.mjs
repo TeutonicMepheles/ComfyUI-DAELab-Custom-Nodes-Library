@@ -7,9 +7,8 @@ export function nativeQueueBusy(app) {
     return Boolean(app.processingQueue || app.queueSubmission?.processingQueue);
 }
 
-// Dropping a pending item from Comfy's own queue produces neither a history
-// entry nor a terminal websocket event. A missing route or transient network
-// failure on its own is never proof that a paid request was removed.
+// Native deletion and cleared history can both give a job-specific 404.
+// Stop waiting in the panel, but only the host can confirm a pending deletion.
 export function nativeRemovalCheck(api, promptId) {
     let next = 0;
     return async () => {
@@ -40,13 +39,9 @@ export async function waitForNativeHistory(api, promptId, {
                 settleBuild(receipt);
                 throw new Error(badgeText("execution_87_queue.interrupted"));
             }
-            if (record.status?.status_str === 'success' && record.status.completed) settleBuild(receipt);
             return record;
         }
-        if (await removed()) {
-            settleBuild(receipt);
-            throw new Error(badgeText("execution_87_queue.removed"));
-        }
+        if (await removed()) throw new Error(badgeText("execution_87_queue.removed"));
         await sleep(interval);
     }
     if (active()) throw new Error(badgeText("execution_87.text_007"));

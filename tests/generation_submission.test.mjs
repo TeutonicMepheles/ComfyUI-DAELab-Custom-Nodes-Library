@@ -64,7 +64,7 @@ test('a valid native receipt is unchanged and a failed execution remains unackno
     assert.deepEqual(calls.map(c => c.action), ['build_claim']);
 });
 
-test('a confirmed terminal result or removal acknowledges only its own receipt', async () => {
+test('a success signal without images and a missing job never acknowledge an unseen result', async () => {
     for (const outcome of ['success', 'removed', 'interrupted']) {
         const {submit, calls} = setup();
         const receipt = await submit(async () => ({}));
@@ -76,7 +76,8 @@ test('a confirmed terminal result or removal acknowledges only its own receipt',
         const wait = waitForNativeHistory(api, id, {receipt});
         if (outcome === 'success') await wait;
         else await assert.rejects(wait, /中断|核对结果/);
-        assert.deepEqual(calls.map(c => c.action), ['build_claim', 'build_resolve', 'build_ack']);
+        assert.deepEqual(calls.map(c => c.action), outcome === 'interrupted' ?
+            ['build_claim', 'build_resolve', 'build_ack'] : ['build_claim', 'build_resolve']);
     }
 });
 
@@ -94,8 +95,25 @@ test('never replaces a mismatched result or merges an unacknowledged previous jo
     let sent = 0;
     await assert.rejects(previous.submit(async () => { sent++; }), /本次未重复提交/);
     assert.equal(sent, 0);
-    assert.deepEqual(previous.calls.map(c => c.action), ['build_claim', 'build_checked']);
-    assert.equal(previous.calls[1].claimId, 'old');
+    assert.deepEqual(previous.calls.map(c => c.action), ['build_claim']);
+    assert.equal(previous.calls[0].reviewedId, undefined);
+    await assert.rejects(previous.submit(async () => { sent++; }), /本次未重复提交/);
+    assert.equal(previous.calls[1].reviewedId, 'old');
+    assert.equal(sent, 0);
+});
+
+test('only the same tab, document and stage carry a warning into a second explicit click', async () => {
+    const {api, app, calls, prompt, submit} = setup(() => ({phase:'sent', promptId:'original'}));
+    const stop = () => assert.fail('unexpected post');
+    const other = {extensionManager:{workflow:{activeWorkflow:{...app.extensionManager.workflow.activeWorkflow}}}};
+    await assert.rejects(submit(stop), /本次未重复提交/);
+    await assert.rejects(submitBuild(other, api, 'badge', prompt, () => {}, stop), /本次未重复提交/);
+    await assert.rejects(submitBuild(app, api, 'exhibition', prompt, () => {}, stop), /本次未重复提交/);
+    app.extensionManager.workflow.activeWorkflow.path = 'workflows/copy.json';
+    await assert.rejects(submit(stop), /本次未重复提交/);
+    assert.ok(calls.every(c => c.action === 'build_claim' && !c.reviewedId));
+    await assert.rejects(submit(stop), /本次未重复提交/);
+    assert.equal(calls.at(-1).reviewedId, 'original');
 });
 
 test('a lost claim reply, a changed document and another tab cannot start a second prompt', async () => {

@@ -334,6 +334,7 @@ def install(server, user_directory, node_classes):
     access = ModelAccess(CATALOG, load_environment(user_directory), node_info)
     register_consumers(access)
     ledger = EditReceipts(user_directory)
+    ledger.observe_deletions(server.prompt_queue)
     register_receipts(server, ledger, web)
     _gate(server, access, web, node_classes, ledger)
     # Keep the earlier application callback for an explicitly paired older host.

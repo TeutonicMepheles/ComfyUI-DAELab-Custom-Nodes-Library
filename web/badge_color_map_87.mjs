@@ -1,6 +1,7 @@
 import { badgeText } from './badge_ui_text.mjs?v=20260917-simple-1';
 import { selectedBadgeModel } from './badge_refinement_87.mjs?v=20261119-model-matching';
 import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
+import { settleBuild } from './build_submission.mjs';
 import { promptForRequest } from './badge_execution_87_model.mjs?v=20261119-model-matching';
 import { normalizeImageSelection, buildImageViewPath } from './app_mode_load_image_preview_model.mjs';
 import { findAccessModel, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
@@ -17,13 +18,14 @@ export async function generateGptColorMap87(graph, pixels, {cancelled, regenerat
     const access = selected == null ? await loadModelAccess(api, 'badge', 'color_map') : undefined;
     const quality = meta.generation?.local?.quality ?? (graph.extra.daelabBadgeExecutionV1.quality || 'low');
     let record = meta.gptColorMap;
+    let queued;
     const model = selected ?? findAccessModel(access)?.id ?? (!allowGenerate ? record?.model : undefined);
     if (regenerate || record?.model !== model || record?.sourceKey !== sourceKey || record?.quality !== quality) {
         if (!allowGenerate || cancelled()) return null;
         const request = {stage:'color_map',model,image:source,width:1024,height:1024,count:1,quality,
             map_revision:regenerate ? (record?.revision || 0)+1 : 0};
         const executor = graph.extra.daelabBadgeExecutionV1.executorNodeId;
-        const queued = await queueBadge87(app, api, getBadgeNativeQueue(), graph,
+        queued = await queueBadge87(app, api, getBadgeNativeQueue(), graph,
             {output:promptForRequest(request,executor),workflow:graph.serialize()}, 'badge-color-map');
         const history = await waitForNativeHistory(api, queued.prompt_id, {active: () => !cancelled(), receipt:queued});
         if (!history) return null;
@@ -43,5 +45,6 @@ export async function generateGptColorMap87(graph, pixels, {cancelled, regenerat
     canvas.width=pixels.width; canvas.height=pixels.height;
     const ctx=canvas.getContext('2d',{willReadFrequently:true}); ctx.drawImage(image,0,0);
     meta.gptColorMap=record;
+    settleBuild(queued);
     return ctx.getImageData(0,0,canvas.width,canvas.height);
 }

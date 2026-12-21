@@ -1,6 +1,7 @@
 import { badgeText } from './badge_ui_text.mjs?v=20261221-cloud';
 import { generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { readWithBackoff } from './image_editing_recovery.mjs?v=20261211-host-receipts';
+import { submitBuild } from './build_submission.mjs';
 
 export function nativeQueueBusy(app) {
     return Boolean(app.processingQueue || app.queueSubmission?.processingQueue);
@@ -55,7 +56,7 @@ export function submissionKey(prompt) {
 
 // The native queue owns sign-in, token refresh, job tracking and errors. Supply
 // only this workflow's compiled prompt during its submission, then restore hooks.
-export async function queueBadge87(app, api, nativeQueue, graph, compiled) {
+export async function queueBadge87(app, api, nativeQueue, graph, compiled, stage) {
     if (nativeQueueBusy(app) || typeof nativeQueue !== 'function') throw Object.assign(new Error(badgeText("execution_87_queue.text_001")), {beforeSend:true});
     const graphToPrompt = app.graphToPrompt;
     const queuePrompt = api.queuePrompt;
@@ -79,7 +80,10 @@ export async function queueBadge87(app, api, nativeQueue, graph, compiled) {
         if (!current() || attempted) throw new Error(badgeText("execution_87_queue.text_002"));
         try {
             attempted = true;
-            queued = await queuePrompt.call(this, number, prompt, options);
+            const send = value => queuePrompt.call(this, number, value, options);
+            queued = stage === 'build' ? await submitBuild(app, api, 'badge', prompt, () => {
+                if (!current()) throw new Error(badgeText("execution_87_queue.text_002"));
+            }, send) : await send(prompt);
             return queued;
         } catch (error) { failure = error; throw error; }
     };

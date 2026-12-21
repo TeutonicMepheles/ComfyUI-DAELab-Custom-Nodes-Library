@@ -5,7 +5,7 @@ import { isBadge88 } from './badge_local_material_88_model.mjs?v=20260917-target
 import { requestForStage as request88, promptForRequest as prompt88 } from './badge_execution_88_model.mjs?v=20261119-model-matching';
 import { requestForStage as request87, promptForRequest as prompt87 } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { getRootGraphSafely } from './app_mode_bypass_model.mjs?v=20260911-88-1';
-import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
+import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
 import { updateLocalTarget87 } from './badge_result_target_87.mjs?v=20260917-target87-1';
 import { accessModelReason, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 
@@ -81,7 +81,7 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
         const workflow = graph.serialize();
         const executor = workflow.nodes.find(n => n.id === executorId);
         if (executor) { executor.widgets_values = [JSON.stringify(request)]; executor.widgets_values_named = {request_json: JSON.stringify(request)}; }
-        const queued = await queueBadge87(app, api, nativeQueue, graph, {output: promptForRequest(request, executorId), workflow});
+        const queued = await queueBadge87(app, api, nativeQueue, graph, {output: promptForRequest(request, executorId), workflow}, stage);
         state.promptId = queued.prompt_id;
         state.message = badgeText("execution_87.text_005");
         const history = await waitForNativeHistory(api, queued.prompt_id);

@@ -23,14 +23,14 @@ _access = None
 _submission = ContextVar("cnl_model_access_request", default=None)
 PATHS = ("/prompt", "/api/prompt")
 MODEL_UI_REVISIONS = {
-    "badge_app_prototype.js": "20261221-cloud",
-    "badge_build_prototype.js": "20261221-cloud",
-    "badge_build_prototype_cache_fix.js": "20261221-cloud",
+    "badge_app_prototype.js": "20261221-receipts",
+    "badge_build_prototype.js": "20261221-receipts",
+    "badge_build_prototype_cache_fix.js": "20261221-receipts",
     "boolean_group_bypass_controller.js": "20261119-local-edit",
     "boolean_list_hierarchy_get.js": "20261119-local-edit",
-    "exhibition_generation_adapter.js": "20261221-cloud",
+    "exhibition_generation_adapter.js": "20261221-receipts",
     "badge_app_layout.js": "20261213-tabs",
-    "image_editing_app.js": "20261221-cloud",
+    "image_editing_app.js": "20261221-receipts",
 }
 
 
@@ -258,6 +258,11 @@ def _gate(server, access, web, node_classes, ledger):
         workflow = metadata.get("workflow") if isinstance(metadata, dict) else None
         if isinstance(workflow, dict):
             intent = workflow.pop("daelabLocalEditIntent", None)
+            build = workflow.pop("daelabBuildIntent", None)
+            if build is not None:
+                if intent is not None or not isinstance(build, str):
+                    raise PromptDenied({"error": error_detail("生成任务身份无效。"), "node_errors": {}})
+                intent = build
             current = _submission.get()
             if isinstance(intent, str) and current is not None:
                 current.intent = intent
@@ -289,6 +294,8 @@ def _gate(server, access, web, node_classes, ledger):
                 if reason:
                     raise PromptDenied({"error": error_detail(reason), "node_errors": {}})
             if current.intent is not None:
+                if entry[1] != current.intent:
+                    raise PromptDenied({"error": error_detail("任务编号已变化，提交已取消。"), "node_errors": {}})
                 try:
                     ledger.dispatch(current.owner, current.intent)
                 except (ChangedClaim, ValueError) as exc:

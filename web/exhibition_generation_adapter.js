@@ -1,6 +1,7 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
-import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
+import { submitBuild } from './build_submission.mjs';
+import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
 import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mjs?v=20261119-prompt-title';
@@ -548,8 +549,10 @@ app.registerExtension({
                 assertCurrent(context.graph, context.epoch);
             }
             try {
-                const result = await sendPrompt.call(this, number, prompt, options);
                 const job = context?.job;
+                const send = value => sendPrompt.call(this, number, value, options);
+                const result = job ? await submitBuild(app, api, 'exhibition', prompt,
+                    () => assertCurrent(context.graph, context.epoch), send) : await send(prompt);
                 if (job && result?.prompt_id) {
                     job.state.promptId = result.prompt_id;
                     job.receipt = result;

@@ -12,7 +12,7 @@ import { createReferenceImageCard } from './exhibition_reference_card.mjs?v=refe
 import { uploadBadgeImage } from './badge_image_upload.mjs?v=20260916-content-1';
 import { generateColorSelectionSource } from './badge_color_source.mjs';
 import { syncBadgeMediaScope87 } from './badge_media_scope_87.mjs';
-import { generateGptColorMap87 } from './badge_color_map_87.mjs?v=20261221-cloud';
+import { generateGptColorMap87 } from './badge_color_map_87.mjs?v=20261221-receipts';
 import { decorateExclusivePair } from './badge_exclusive_pair.mjs';
 import { syncPolygonTarget87 } from './badge_polygon_target_87.mjs?v=20260911-results';
 import { localTargets87, selectLocalSource87, setExistingTarget87, enterLocalStage87, selectGeneratedTarget87 } from './badge_result_target_87.mjs?v=20260917-drop-1';
@@ -33,7 +33,7 @@ import { attachBadgeColorPicker } from './badge_color_picker.mjs?v=shared-picker
 import { attachReferenceResize } from './badge_reference_resize.mjs?v=20261202-preview-resize';
 import { previewHeightSetting } from './preview_resize.mjs';
 import { createHeightBoard } from './badge_height_board.mjs?v=20261119-height-list';
-import { run as runPrototype, getPrototypeSession } from './badge_app_prototype.js?v=20261221-cloud';
+import { run as runPrototype, getPrototypeSession } from './badge_app_prototype.js?v=20261221-receipts';
 import { stageSnapshot, isPromptOnlyBuild, initializePromptOnlyBuild } from './badge_generation_model.mjs?v=20261204-model-parameter-parity';
 import { createGenerationPanel } from './badge_generation_panel.mjs?v=20261208-badge-model-options';
 import { bindCreativeButton } from './vendor/generation-ui-shared/creative_button.mjs';

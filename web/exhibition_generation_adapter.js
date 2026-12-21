@@ -1,6 +1,7 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
-import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
+import { settleBuild, submitBuild } from './build_submission.mjs';
+import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
 import { resolveBooleanSource } from './boolean_group_bypass_controller_model.mjs?v=20261119-prompt-title';
@@ -352,7 +353,11 @@ app.registerExtension({
                 if (id && submitting) submitting.completed.set(id, { type, detail });
                 return;
             }
+            // The websocket can lose node 1067 but still deliver success. Keep
+            // the original ID live until its images arrive from history.
+            if (type === 'execution_success' && !job.hasResults) return;
             queued.delete(id);
+            if (type === 'execution_success' || type === 'execution_interrupted') settleBuild(job.receipt);
             job.state.promptId = undefined;
             job.state.error = type === 'execution_success' ? '' : detail.exception_message || '展厅生成已停止。';
             schedule();
@@ -366,10 +371,11 @@ app.registerExtension({
         async function checkReceipt(id, job) {
             const active = () => queued.get(id) === job;
             try {
-                const history = await waitForNativeHistory(api, id, {active, interval: 2000});
+                const history = await waitForNativeHistory(api, id, {active, interval: 2000, receipt: job.receipt});
                 if (!history || !active()) return;
                 if (history.status?.status_str === 'success') {
-                    rememberBuildResults(job, history.outputs?.['1067']?.images);
+                    if (!job.hasResults) rememberBuildResults(job, history.outputs?.['1067']?.images);
+                    if (!job.hasResults) throw new Error('未能取回展厅成图，请核对历史记录和输出。');
                     finish('execution_success', {prompt_id: id});
                 } else {
                     const error = history.status?.messages?.find(([type]) => type === 'execution_error')?.[1];
@@ -392,13 +398,14 @@ app.registerExtension({
 
         function rememberBuildResults(job, images) {
             const graph = getRootGraphSafely(app);
-            const results = (images ?? []).map(sourceRef).filter(Boolean);
+            const results = Array.isArray(images) ? images.map(sourceRef).filter(Boolean) : [];
             if (!results.length) return;
             if (!job.inputs && (graph !== job.graph || generationLoadIdentity(graph) !== job.epoch)) return;
             job.state.pendingResults = results;
             if (graph && !app.configuringGraph && session(graph, generationLoadIdentity(graph)) === job.state) {
                 publishBuildResults(graph, job.state);
             }
+            job.hasResults = true;
         }
 
         api.addEventListener('executed', ({detail}) => {
@@ -548,8 +555,10 @@ app.registerExtension({
                 assertCurrent(context.graph, context.epoch);
             }
             try {
-                const result = await sendPrompt.call(this, number, prompt, options);
                 const job = context?.job;
+                const send = value => sendPrompt.call(this, number, value, options);
+                const result = job ? await submitBuild(app, api, 'exhibition', prompt,
+                    () => assertCurrent(context.graph, context.epoch), send) : await send(prompt);
                 if (job && result?.prompt_id) {
                     job.state.promptId = result.prompt_id;
                     job.receipt = result;
@@ -557,7 +566,7 @@ app.registerExtension({
                     if (job.outputs.has(result.prompt_id)) rememberBuildResults(job, job.outputs.get(result.prompt_id));
                     const early = job.completed.get(result.prompt_id);
                     if (early) finish(early.type, early.detail);
-                    else void checkReceipt(result.prompt_id, job);
+                    if (queued.has(result.prompt_id)) void checkReceipt(result.prompt_id, job);
                     schedule();
                 }
                 return result;

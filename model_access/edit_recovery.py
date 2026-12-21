@@ -1,14 +1,17 @@
 """Host-owned edit receipts. A single row is the current claim for a workflow stage."""
 import asyncio
 from contextlib import closing
+from functools import wraps
 import json
 from pathlib import Path
 import sqlite3
+from threading import RLock
 from time import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 MISSING_GRACE_MS = 5 * 60 * 1000
+GENERATION_STAGES = {"badge", "exhibition", "badge-local", "badge-studio", "badge-color-map"}
 
 
 class ChangedClaim(ValueError):
@@ -21,7 +24,7 @@ def identifier(value):
     return value
 
 
-def _archive_reason(queue, claim, task, updated_at):
+def _native_state(queue, claim):
     """Read the queue before history: Comfy moves completed work between them under its mutex."""
     try:
         snapshot = getattr(queue, "get_current_queue_volatile", None) or queue.get_current_queue
@@ -31,8 +34,10 @@ def _archive_reason(queue, claim, task, updated_at):
                 return None
             for item in group:
                 if (not isinstance(item, (list, tuple)) or len(item) < 2 or
-                        not isinstance(item[1], str) or not item[1] or item[1] == claim):
+                        not isinstance(item[1], str) or not item[1]):
                     return None
+                if item[1] == claim:
+                    return "active"
         history = queue.get_history(prompt_id=claim)
     except Exception:
         # A missing or unavailable host API is not evidence of an empty queue.
@@ -40,11 +45,18 @@ def _archive_reason(queue, claim, task, updated_at):
     if not isinstance(history, dict):
         return None
     if not history:
+        return "missing"
+    record = history.get(claim)
+    return record if isinstance(record, dict) else None
+
+
+def _archive_reason(queue, claim, task, updated_at):
+    record = _native_state(queue, claim)
+    if record == "missing":
         if type(updated_at) is int and 0 < updated_at <= int(time() * 1000) - MISSING_GRACE_MS:
             return "missing"
         return None
 
-    record = history.get(claim)
     if not isinstance(record, dict):
         return None
     status, outputs = record.get("status"), record.get("outputs")
@@ -68,6 +80,8 @@ def _archive_reason(queue, claim, task, updated_at):
 
 class EditReceipts:
     def __init__(self, user_directory):
+        self.session = str(uuid4())
+        self._dequeued = {}
         self.path = Path(user_directory) / "daelab" / "edit-recovery.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
@@ -93,6 +107,87 @@ class EditReceipts:
     def connect(self):
         return sqlite3.connect(self.path, timeout=5)
 
+    def observe_deletions(self, queue):
+        """Distinguish a native pending deletion from a missing history entry."""
+        if not isinstance(getattr(queue, "mutex", None), type(RLock())) or not isinstance(
+                getattr(queue, "queue", None), list):
+            return
+
+        def pending():
+            return {item[1] for item in queue.queue if isinstance(item, (tuple, list))
+                    and len(item) > 1 and isinstance(item[1], str)}
+
+        def observe(method):
+            @wraps(method)
+            def tracked(*args, **kwargs):
+                # Use only the native reentrant lock. Never acquire a database
+                # lock here, since reconciliation reads the queue inside a transaction.
+                with queue.mutex:
+                    before = pending()
+                    result = method(*args, **kwargs)
+                    for prompt_id in before - pending():
+                        self._dequeued[prompt_id] = True
+                    # Evicted entries fall back to the normal uncertainty window.
+                    while len(self._dequeued) > 1024:
+                        self._dequeued.pop(next(iter(self._dequeued)))
+                    return result
+            return tracked
+
+        for name in ("wipe_queue", "delete_queue_item"):
+            method = getattr(queue, name, None)
+            if callable(method):
+                setattr(queue, name, observe(method))
+
+    def _build(self, db, owner, key, row, action, claim, queue, reviewed):
+        # An empty in-memory queue after a restart cannot establish what the
+        # provider did. Tie a pending receipt to the lifetime of this host.
+        same_session = row and json.loads(row[2]).get("session") == self.session
+        if action == "build_claim":
+            if reviewed is not None and (not row or identifier(reviewed) != row[0]):
+                raise ChangedClaim("原任务已在其他窗口更新。")
+            if row:
+                previous, phase, _ = row
+                state = _native_state(queue, previous)
+                if state is None:
+                    raise ChangedClaim("暂时无法核对上次生成任务，请稍后重试。")
+                if state == "active":
+                    raise ChangedClaim("上次生成仍在队列中，请查看任务队列。")
+                deleted = same_session and state == "missing" and previous in self._dequeued
+                if phase != "complete" and not deleted:
+                    clock = db.execute("SELECT updated_at FROM edit_clock WHERE owner=? AND claim=?",
+                                       (owner, previous)).fetchone()
+                    if same_session and state == "missing" and (
+                            not clock or clock[0] > int(time() * 1000) - MISSING_GRACE_MS):
+                        raise ChangedClaim("上次提交尚未确认，请先核对任务队列和历史记录。")
+                    if phase == "sent" and reviewed != previous:
+                        # Reading a warning must not release the claim for other tabs.
+                        return {"promptId": previous, "phase": phase}
+            if claim in self._dequeued or db.execute(
+                    "SELECT 1 FROM edits WHERE owner=? AND claim=?", (owner, claim)).fetchone():
+                raise ChangedClaim("原任务已存在。")
+            if db.execute("SELECT 1 FROM edit_archive WHERE owner=? AND claim=?", (owner, claim)).fetchone():
+                raise ChangedClaim("原任务已归档。")
+            task = {"id": claim, "promptId": claim, "mode": "build", "session": self.session}
+            db.execute("DELETE FROM edits WHERE owner=? AND scope=?", (owner, key))
+            db.execute("INSERT INTO edits VALUES(?,?,?,?,?)", (owner, key, claim, "claimed", json.dumps(task)))
+            self._touch(db, owner, claim)
+            return {**task, "phase": "claimed"}
+        if not row or row[0] != claim:
+            raise ChangedClaim("原任务已在其他窗口更新。")
+        if action == "build_resolve":
+            # This transaction races dispatch under the same SQLite write lock.
+            # Revoking an unconsumed claim also fences any late /prompt.
+            if row[1] == "claimed":
+                db.execute("DELETE FROM edits WHERE owner=? AND scope=?", (owner, key))
+                return None
+            if _native_state(queue, claim) in (None, "missing"):
+                raise ChangedClaim("生成结果尚未确认，请先核对任务队列和历史记录。")
+            return {"promptId": claim, "phase": row[1]}
+        if action == "build_ack" and same_session and row[1] in ("sent", "complete"):
+            db.execute("UPDATE edits SET phase='complete' WHERE owner=? AND scope=?", (owner, key))
+            return {"promptId": claim, "phase": "complete"}
+        raise ChangedClaim("原任务状态已更新，本次操作未生效。")
+
     def action(self, owner, body, queue=None):
         scope = body.get("scope")
         if not isinstance(scope, list) or len(scope) != 3 or not all(
@@ -108,6 +203,8 @@ class EditReceipts:
             if action == "read":
                 return {**json.loads(row[2]), "phase": row[1]} if row else None
             claim = identifier(body.get("claimId"))
+            if scope[1] == "build" and scope[2] in GENERATION_STAGES:
+                return self._build(db, owner, key, row, action, claim, queue, body.get("reviewedId"))
             if action == "claim":
                 if row and row[1] != "complete":
                     raise ChangedClaim("已有修改任务，正在同步任务状态。")
@@ -162,10 +259,18 @@ class EditReceipts:
             self._touch(db, owner, claim)
             return {**task,"phase":phase}
 
-    def dispatch(self, owner, claim):
+    def dispatch(self, owner, claim, *, build=False):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute("SELECT task FROM edits WHERE owner=? AND claim=? AND phase='claimed'",
+                              (owner, identifier(claim))).fetchone()
+            if not task:
+                raise ChangedClaim("原任务已提交或已失效，本次未重复提交。")
+            session = json.loads(task[0]).get("session")
+            if (build and session != self.session) or (not build and session is not None):
+                raise ChangedClaim("提交来源已变化，请重新核对任务。")
             if db.execute("UPDATE edits SET phase='sent' WHERE owner=? AND claim=? AND phase='claimed'",
-                          (owner,identifier(claim))).rowcount != 1:
+                          (owner,claim)).rowcount != 1:
                 raise ChangedClaim("原任务已提交或已失效，本次未重复提交。")
             self._touch(db, owner, claim)
 

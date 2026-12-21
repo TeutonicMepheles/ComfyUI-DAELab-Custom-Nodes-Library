@@ -1413,15 +1413,22 @@ async function checkLocalMaskToolbar(page, workflow, name) {
     assert.equal(await bar.getByText('遮罩方式', { exact: true }).count(), 0);
     const typography = control => control.evaluate(element => {
         const style = getComputedStyle(element.querySelector('.cnl-edit-button-label') ?? element);
-        return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
+        return {
+            width: element.closest('.cnl-edit-drawing-tools')?.getBoundingClientRect().width,
+            type: [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight],
+        };
     });
     const checkToolbarType = async compact => {
-        const width = await brush.evaluate(node => node.closest('.cnl-edit-drawing-tools').getBoundingClientRect().width);
+        // Entering a stage can resize the sidebar. Sample the container and its
+        // responsive label in the same frame after the layout has painted.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const {width, type} = await typography(brush);
+        assert.ok(width > 0, 'Brush requires a visible drawing toolbar.');
         if (compact != null) assert.equal(width < 300, compact, 'Exercise both brush typography breakpoints.');
-        const [font, size, weight, line] = await typography(preview);
+        const {type: [font, size, weight, line]} = await typography(preview);
         assert.match(font, /DAELab PuHuiTi 3/);
         assert.deepEqual([size, weight, line], ['14px', '500', '21px']);
-        assert.deepEqual(await typography(brush), width < 300
+        assert.deepEqual(type, width < 300
             ? [font, '12px', '500', '18px'] : [font, size, weight, line]);
     };
     await checkToolbarType();

@@ -5,7 +5,8 @@ import { isBadge88 } from './badge_local_material_88_model.mjs?v=20260917-target
 import { requestForStage as request88, promptForRequest as prompt88 } from './badge_execution_88_model.mjs?v=20261119-model-matching';
 import { requestForStage as request87, promptForRequest as prompt87 } from './badge_execution_87_model.mjs?v=20261204-model-parameter-parity';
 import { getRootGraphSafely } from './app_mode_bypass_model.mjs?v=20260911-88-1';
-import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-cloud';
+import { queueBadge87, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
+import { settleBuild } from './build_submission.mjs';
 import { updateLocalTarget87 } from './badge_result_target_87.mjs?v=20260917-target87-1';
 import { accessModelReason, loadModelAccess } from './model_access.mjs?v=20261119-model-matching';
 
@@ -81,18 +82,24 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
         const workflow = graph.serialize();
         const executor = workflow.nodes.find(n => n.id === executorId);
         if (executor) { executor.widgets_values = [JSON.stringify(request)]; executor.widgets_values_named = {request_json: JSON.stringify(request)}; }
-        const queued = await queueBadge87(app, api, nativeQueue, graph, {output: promptForRequest(request, executorId), workflow});
+        const generation = stage === 'build' ? 'badge' : stage === 'studio' ? 'badge-studio' :
+            request.apply ? 'badge-local' : undefined;
+        const queued = await queueBadge87(app, api, nativeQueue, graph,
+            {output: promptForRequest(request, executorId), workflow}, generation);
         state.promptId = queued.prompt_id;
         state.message = badgeText("execution_87.text_005");
-        const history = await waitForNativeHistory(api, queued.prompt_id);
+        const history = await waitForNativeHistory(api, queued.prompt_id, {receipt:queued});
         if (history.status?.status_str === 'error') {
             const failure = history.status.messages?.find(([type]) => type === 'execution_error')?.[1];
             throw new Error(failure?.exception_message || badgeText("execution_87.text_008"));
         }
         const images = history.outputs?.['113']?.images;
-        if (!(request.interaction_revision === 2 && stage === 'local' && !request.apply) && !images?.length) throw new Error(badgeText("execution_87.text_010"));
+        if (!(request.interaction_revision === 2 && stage === 'local' && !request.apply) && !mergeResultImages(images).length) throw new Error(badgeText("execution_87.text_010"));
         if (stage !== 'local' || request.apply) {
-            const publish = (target, local) => publishImages(target, stage, state, app, local, images, fingerprint, requestForStage);
+            const publish = (target, local) => {
+                publishImages(target, stage, state, app, local, images, fingerprint, requestForStage);
+                settleBuild(queued);
+            };
             if (isCurrent()) publish(graph, localSession);
             else if (owner !== graph) state.pendingResult = publish;
             else changed(state);

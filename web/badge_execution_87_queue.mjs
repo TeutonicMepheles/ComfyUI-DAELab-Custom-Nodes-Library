@@ -1,14 +1,14 @@
 import { badgeText } from './badge_ui_text.mjs?v=20261221-cloud';
 import { generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { readWithBackoff } from './image_editing_recovery.mjs?v=20261211-host-receipts';
+import { settleBuild, submitBuild } from './build_submission.mjs';
 
 export function nativeQueueBusy(app) {
     return Boolean(app.processingQueue || app.queueSubmission?.processingQueue);
 }
 
-// Dropping a pending item from Comfy's own queue produces neither a history
-// entry nor a terminal websocket event. A missing route or transient network
-// failure on its own is never proof that a paid request was removed.
+// Native deletion and cleared history can both give a job-specific 404.
+// Stop waiting in the panel, but only the host can confirm a pending deletion.
 export function nativeRemovalCheck(api, promptId) {
     let next = 0;
     return async () => {
@@ -22,7 +22,7 @@ export function nativeRemovalCheck(api, promptId) {
 }
 
 export async function waitForNativeHistory(api, promptId, {
-    active = () => true, interval = 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    active = () => true, interval = 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), receipt,
 } = {}) {
     const removed = nativeRemovalCheck(api, promptId);
     const deadline = Date.now() + 20 * 60 * 1000;
@@ -36,6 +36,7 @@ export async function waitForNativeHistory(api, promptId, {
         if (!active()) return null;
         if (record) {
             if (record.status?.messages?.some(([event]) => event === 'execution_interrupted')) {
+                settleBuild(receipt);
                 throw new Error(badgeText("execution_87_queue.interrupted"));
             }
             return record;
@@ -55,7 +56,7 @@ export function submissionKey(prompt) {
 
 // The native queue owns sign-in, token refresh, job tracking and errors. Supply
 // only this workflow's compiled prompt during its submission, then restore hooks.
-export async function queueBadge87(app, api, nativeQueue, graph, compiled) {
+export async function queueBadge87(app, api, nativeQueue, graph, compiled, generation) {
     if (nativeQueueBusy(app) || typeof nativeQueue !== 'function') throw Object.assign(new Error(badgeText("execution_87_queue.text_001")), {beforeSend:true});
     const graphToPrompt = app.graphToPrompt;
     const queuePrompt = api.queuePrompt;
@@ -79,7 +80,10 @@ export async function queueBadge87(app, api, nativeQueue, graph, compiled) {
         if (!current() || attempted) throw new Error(badgeText("execution_87_queue.text_002"));
         try {
             attempted = true;
-            queued = await queuePrompt.call(this, number, prompt, options);
+            const send = value => queuePrompt.call(this, number, value, options);
+            queued = generation ? await submitBuild(app, api, generation, prompt, () => {
+                if (!current()) throw new Error(badgeText("execution_87_queue.text_002"));
+            }, send) : await send(prompt);
             return queued;
         } catch (error) { failure = error; throw error; }
     };

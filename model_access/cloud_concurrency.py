@@ -13,6 +13,8 @@ import logging
 from pathlib import Path
 import threading
 
+from .partner_receipts import PartnerRequests
+
 CLOUD_LIMIT = 10
 _log = logging.getLogger(__name__)
 
@@ -34,6 +36,7 @@ class CloudQueue:
         self.studio = None
         self.text_active = None
         self.cnl = None
+        self.partner = None
 
     def attach_studio(self, resources, classify, text_active):
         # Registration finishes before the native worker accepts any prompt.
@@ -173,6 +176,8 @@ class CloudQueue:
                     item, item_id = self.original_get(timeout=0)
                     if keys:
                         self.reservations[item_id] = keys
+                        if self.partner is not None and pure:
+                            self.partner.begin(item[1], owner, slots)
                     return item, item_id
                 except BaseException:
                     self.release(keys)
@@ -184,10 +189,13 @@ class CloudQueue:
 
     def task_done(self, item_id, *args, **kwargs):
         with self.queue.mutex:
+            entry = self.queue.currently_running.get(item_id)
             try:
                 return self.original_done(item_id, *args, **kwargs)
             finally:
                 if item_id not in self.queue.currently_running:
+                    if self.partner is not None and entry is not None:
+                        self.partner.end(entry[1])
                     self.release(self.reservations.pop(item_id, None))
 
     def snapshot(self):
@@ -209,6 +217,7 @@ class PartnerRuns:
         self.partner_interrupt = partner_interrupt
         self.executor = None
         self.draining = {}
+        self.partner = None
 
     def bind_executor(self, executor):
         execute = executor.execute_async
@@ -241,6 +250,13 @@ class PartnerRuns:
     def interrupt(self, prompt_id=None):
         # A failed native run has already left executor.runs, but its siblings
         # may still be polling. Forward the same scope to both sets of runs.
+        if self.partner is not None:
+            if prompt_id is None:
+                for run in (*self.executor.runs, *self.draining.values()):
+                    self.interrupt(run.prompt_id)
+                return
+            if self.partner.defer(prompt_id):
+                return
         self.executor.interrupt(prompt_id)
         for run in tuple(self.draining.values()):
             if prompt_id is None or run.prompt_id == prompt_id:
@@ -306,6 +322,14 @@ def _install(server, user_directory):
         return None, 'unsupported-host'
     runs = PartnerRuns(InterruptProcessingException, ProcessingInterrupted)
     policy = CloudQueue(server, bind_executor=runs.bind_executor)
+    try:
+        from comfy_api_nodes.util import client
+    except ImportError:
+        client = None
+    if callable(getattr(client, 'sync_op_raw', None)) and callable(getattr(client, 'ApiEndpoint', None)):
+        partner = PartnerRequests(q, runs)
+        if partner.install(client, current_prompt_id):
+            policy.partner = runs.partner = partner
 
     def interrupted():
         prompt_id = current_prompt_id.get()

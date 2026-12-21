@@ -37,7 +37,8 @@ jobs:
           import unittest
           suite = unittest.TestSuite()
           for pattern in ('test_libtv_bridge.py', 'test_table*.py', 'test_prompt*.py', 'test_live_chain.py',
-                          'test_coexistence.py', 'test_build_receipts.py', 'test_edit_recovery.py'):
+                          'test_coexistence.py', 'test_build_receipts.py', 'test_edit_recovery.py',
+                          'test_cloud_slots.py', 'test_partner_receipts.py'):
               suite.addTests(unittest.defaultTestLoader.discover('tests', pattern=pattern))
           result = unittest.TextTestRunner(verbosity=1).run(suite)
           raise SystemExit(not result.wasSuccessful())

@@ -1,6 +1,6 @@
 import { app } from '/scripts/app.js';
 import { api } from '/scripts/api.js';
-import { submitBuild } from './build_submission.mjs';
+import { settleBuild, submitBuild } from './build_submission.mjs';
 import { nativeQueueBusy, submissionKey, waitForNativeHistory } from './badge_execution_87_queue.mjs?v=20261221-receipts';
 import { REGION_KEY, BUILD_RESULTS_CHANGED, mergeResultImages, sourceRef } from './image_editing_model.mjs?v=20261202-app-results';
 import { syncBooleanGroupBypass } from './boolean_group_bypass_controller.js?v=20261119-local-edit';
@@ -354,6 +354,7 @@ app.registerExtension({
                 return;
             }
             queued.delete(id);
+            if (type === 'execution_success' || type === 'execution_interrupted') settleBuild(job.receipt);
             job.state.promptId = undefined;
             job.state.error = type === 'execution_success' ? '' : detail.exception_message || '展厅生成已停止。';
             schedule();
@@ -367,7 +368,7 @@ app.registerExtension({
         async function checkReceipt(id, job) {
             const active = () => queued.get(id) === job;
             try {
-                const history = await waitForNativeHistory(api, id, {active, interval: 2000});
+                const history = await waitForNativeHistory(api, id, {active, interval: 2000, receipt: job.receipt});
                 if (!history || !active()) return;
                 if (history.status?.status_str === 'success') {
                     rememberBuildResults(job, history.outputs?.['1067']?.images);

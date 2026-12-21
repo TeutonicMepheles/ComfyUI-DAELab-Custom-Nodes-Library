@@ -101,6 +101,7 @@ def _markers(data):
 class Submission:
     owner: str | None = None
     intent: str | None = None
+    build: bool = False
     before: dict | None = None
     after: dict | None = None
     graph: dict | None = None
@@ -266,6 +267,7 @@ def _gate(server, access, web, node_classes, ledger):
             current = _submission.get()
             if isinstance(intent, str) and current is not None:
                 current.intent = intent
+                current.build = build is not None
                 data["prompt_id"] = intent  # validated by the host
         current = _submission.get()
         if current is not None:
@@ -297,7 +299,7 @@ def _gate(server, access, web, node_classes, ledger):
                 if entry[1] != current.intent:
                     raise PromptDenied({"error": error_detail("任务编号已变化，提交已取消。"), "node_errors": {}})
                 try:
-                    ledger.dispatch(current.owner, current.intent)
+                    ledger.dispatch(current.owner, current.intent, build=current.build)
                 except (ChangedClaim, ValueError) as exc:
                     raise PromptDenied({"error": error_detail(str(exc)), "node_errors": {}}) from exc
         return put(entry)

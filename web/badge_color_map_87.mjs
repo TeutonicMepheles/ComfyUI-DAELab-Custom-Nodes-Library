@@ -24,8 +24,8 @@ export async function generateGptColorMap87(graph, pixels, {cancelled, regenerat
             map_revision:regenerate ? (record?.revision || 0)+1 : 0};
         const executor = graph.extra.daelabBadgeExecutionV1.executorNodeId;
         const queued = await queueBadge87(app, api, getBadgeNativeQueue(), graph,
-            {output:promptForRequest(request,executor),workflow:graph.serialize()});
-        const history = await waitForNativeHistory(api, queued.prompt_id, {active: () => !cancelled()});
+            {output:promptForRequest(request,executor),workflow:graph.serialize()}, 'badge-color-map');
+        const history = await waitForNativeHistory(api, queued.prompt_id, {active: () => !cancelled(), receipt:queued});
         if (!history) return null;
         if(history.status?.status_str==='error') throw new Error(history.status.messages?.find(([type])=>type==='execution_error')?.[1]?.exception_message || badgeText("color_map_87.text_004"));
         const image = history.outputs?.badge87_color_map?.badge87_auxiliary_images?.[0];

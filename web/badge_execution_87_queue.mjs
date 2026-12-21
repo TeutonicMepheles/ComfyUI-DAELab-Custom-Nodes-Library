@@ -1,7 +1,7 @@
 import { badgeText } from './badge_ui_text.mjs?v=20261221-cloud';
 import { generationLoadIdentity, workflowRunOwner } from './generation_ui_model.mjs';
 import { readWithBackoff } from './image_editing_recovery.mjs?v=20261211-host-receipts';
-import { submitBuild } from './build_submission.mjs';
+import { settleBuild, submitBuild } from './build_submission.mjs';
 
 export function nativeQueueBusy(app) {
     return Boolean(app.processingQueue || app.queueSubmission?.processingQueue);
@@ -23,7 +23,7 @@ export function nativeRemovalCheck(api, promptId) {
 }
 
 export async function waitForNativeHistory(api, promptId, {
-    active = () => true, interval = 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    active = () => true, interval = 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), receipt,
 } = {}) {
     const removed = nativeRemovalCheck(api, promptId);
     const deadline = Date.now() + 20 * 60 * 1000;
@@ -37,11 +37,16 @@ export async function waitForNativeHistory(api, promptId, {
         if (!active()) return null;
         if (record) {
             if (record.status?.messages?.some(([event]) => event === 'execution_interrupted')) {
+                settleBuild(receipt);
                 throw new Error(badgeText("execution_87_queue.interrupted"));
             }
+            if (record.status?.status_str === 'success' && record.status.completed) settleBuild(receipt);
             return record;
         }
-        if (await removed()) throw new Error(badgeText("execution_87_queue.removed"));
+        if (await removed()) {
+            settleBuild(receipt);
+            throw new Error(badgeText("execution_87_queue.removed"));
+        }
         await sleep(interval);
     }
     if (active()) throw new Error(badgeText("execution_87.text_007"));
@@ -56,7 +61,7 @@ export function submissionKey(prompt) {
 
 // The native queue owns sign-in, token refresh, job tracking and errors. Supply
 // only this workflow's compiled prompt during its submission, then restore hooks.
-export async function queueBadge87(app, api, nativeQueue, graph, compiled, stage) {
+export async function queueBadge87(app, api, nativeQueue, graph, compiled, generation) {
     if (nativeQueueBusy(app) || typeof nativeQueue !== 'function') throw Object.assign(new Error(badgeText("execution_87_queue.text_001")), {beforeSend:true});
     const graphToPrompt = app.graphToPrompt;
     const queuePrompt = api.queuePrompt;
@@ -81,7 +86,7 @@ export async function queueBadge87(app, api, nativeQueue, graph, compiled, stage
         try {
             attempted = true;
             const send = value => queuePrompt.call(this, number, value, options);
-            queued = stage === 'build' ? await submitBuild(app, api, 'badge', prompt, () => {
+            queued = generation ? await submitBuild(app, api, generation, prompt, () => {
                 if (!current()) throw new Error(badgeText("execution_87_queue.text_002"));
             }, send) : await send(prompt);
             return queued;

@@ -1,6 +1,17 @@
 import { editDocument, editJournal, readWithBackoff } from './image_editing_recovery.mjs?v=20261211-host-receipts';
 
 const uncertain = '未能核对生成任务，请先检查任务队列和历史记录，避免重复付费。';
+const pending = new WeakMap();
+
+// Keep the correlation off the native response and out of saved workflows.
+// A transport exception or timeout is not a terminal result.
+export function settleBuild(receipt) {
+    const acknowledge = pending.get(receipt);
+    pending.delete(receipt);
+    if (acknowledge) void acknowledge().catch(() => {
+        // A fresh page must check the earlier task if this acknowledgement was lost.
+    });
+}
 
 // Preserve Comfy's native auth, execution and cancellation. Only the receipt
 // lookup is retryable. Never retry /prompt, including on an empty HTTP reply.
@@ -10,9 +21,6 @@ export async function submitBuild(app, api, kind, prompt, assertCurrent, send) {
     if (!owner || !prompt?.workflow) throw new Error('无法确定当前工作流，生成已取消。');
     const journal = editJournal(api, [owner, 'build', kind]);
     const claimId = crypto.randomUUID();
-    const acknowledge = id => journal('build_ack', {claimId:id}).catch(() => {
-        // If the page closes here, the next claim checks the original job.
-    });
     let claim;
     try {
         claim = await journal('build_claim', {claimId});
@@ -22,8 +30,8 @@ export async function submitBuild(app, api, kind, prompt, assertCurrent, send) {
         throw error;
     }
     if (claim?.phase === 'sent' && claim.promptId && claim.promptId !== claimId) {
-        void acknowledge(claim.promptId);
-        throw new Error('上次生成已提交，请核对历史记录。本次未重复提交。');
+        await journal('build_checked', {claimId:claim.promptId});
+        throw new Error('上次生成已提交，请先核对历史记录、输出和用量。本次未重复提交。');
     }
     if (claim?.phase !== 'claimed' || claim.promptId !== claimId) throw new Error(uncertain);
 
@@ -46,6 +54,6 @@ export async function submitBuild(app, api, kind, prompt, assertCurrent, send) {
         }
         receipt = {prompt_id:claimId, node_errors:{}};
     }
-    void acknowledge(claimId);
+    pending.set(receipt, () => journal('build_ack', {claimId}));
     return receipt;
 }

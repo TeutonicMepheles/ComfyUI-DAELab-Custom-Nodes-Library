@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 import sqlite3
 from time import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 MISSING_GRACE_MS = 5 * 60 * 1000
+GENERATION_STAGES = {"badge", "exhibition", "badge-local", "badge-studio", "badge-color-map"}
 
 
 class ChangedClaim(ValueError):
@@ -77,6 +78,7 @@ def _archive_reason(queue, claim, task, updated_at):
 
 class EditReceipts:
     def __init__(self, user_directory):
+        self.session = str(uuid4())
         self.path = Path(user_directory) / "daelab" / "edit-recovery.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
@@ -103,8 +105,9 @@ class EditReceipts:
         return sqlite3.connect(self.path, timeout=5)
 
     def _build(self, db, owner, key, row, action, claim, queue):
-        # The receipt covers delivery of the native prompt ID, not execution.
-        # Never infer that the provider did nothing from a disconnected client.
+        # An empty in-memory queue after a restart cannot establish what the
+        # provider did. Tie a pending receipt to the lifetime of this host.
+        same_session = row and json.loads(row[2]).get("session") == self.session
         if action == "build_claim":
             if row:
                 previous, phase, _ = row
@@ -116,7 +119,8 @@ class EditReceipts:
                 if phase != "complete":
                     clock = db.execute("SELECT updated_at FROM edit_clock WHERE owner=? AND claim=?",
                                        (owner, previous)).fetchone()
-                    if state == "missing" and (not clock or clock[0] > int(time() * 1000) - MISSING_GRACE_MS):
+                    if same_session and state == "missing" and (
+                            not clock or clock[0] > int(time() * 1000) - MISSING_GRACE_MS):
                         raise ChangedClaim("上次提交尚未确认，请先核对任务队列和历史记录。")
                     if phase == "sent":
                         # An earlier page closed before acknowledging its receipt. Warn
@@ -126,7 +130,7 @@ class EditReceipts:
                 raise ChangedClaim("原任务已存在。")
             if db.execute("SELECT 1 FROM edit_archive WHERE owner=? AND claim=?", (owner, claim)).fetchone():
                 raise ChangedClaim("原任务已归档。")
-            task = {"id": claim, "promptId": claim, "mode": "build"}
+            task = {"id": claim, "promptId": claim, "mode": "build", "session": self.session}
             db.execute("DELETE FROM edits WHERE owner=? AND scope=?", (owner, key))
             db.execute("INSERT INTO edits VALUES(?,?,?,?,?)", (owner, key, claim, "claimed", json.dumps(task)))
             self._touch(db, owner, claim)
@@ -142,7 +146,7 @@ class EditReceipts:
             if _native_state(queue, claim) in (None, "missing"):
                 raise ChangedClaim("生成结果尚未确认，请先核对任务队列和历史记录。")
             return {"promptId": claim, "phase": row[1]}
-        if action == "build_ack" and row[1] in ("sent", "complete"):
+        if (action == "build_checked" or (action == "build_ack" and same_session)) and row[1] in ("sent", "complete"):
             db.execute("UPDATE edits SET phase='complete' WHERE owner=? AND scope=?", (owner, key))
             return {"promptId": claim, "phase": "complete"}
         raise ChangedClaim("原任务状态已更新，本次操作未生效。")
@@ -162,7 +166,7 @@ class EditReceipts:
             if action == "read":
                 return {**json.loads(row[2]), "phase": row[1]} if row else None
             claim = identifier(body.get("claimId"))
-            if scope[1] == "build" and scope[2] in ("badge", "exhibition"):
+            if scope[1] == "build" and scope[2] in GENERATION_STAGES:
                 return self._build(db, owner, key, row, action, claim, queue)
             if action == "claim":
                 if row and row[1] != "complete":
@@ -218,10 +222,18 @@ class EditReceipts:
             self._touch(db, owner, claim)
             return {**task,"phase":phase}
 
-    def dispatch(self, owner, claim):
+    def dispatch(self, owner, claim, *, build=False):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute("SELECT task FROM edits WHERE owner=? AND claim=? AND phase='claimed'",
+                              (owner, identifier(claim))).fetchone()
+            if not task:
+                raise ChangedClaim("原任务已提交或已失效，本次未重复提交。")
+            session = json.loads(task[0]).get("session")
+            if (build and session != self.session) or (not build and session is not None):
+                raise ChangedClaim("提交来源已变化，请重新核对任务。")
             if db.execute("UPDATE edits SET phase='sent' WHERE owner=? AND claim=? AND phase='claimed'",
-                          (owner,identifier(claim))).rowcount != 1:
+                          (owner,claim)).rowcount != 1:
                 raise ChangedClaim("原任务已提交或已失效，本次未重复提交。")
             self._touch(db, owner, claim)
 

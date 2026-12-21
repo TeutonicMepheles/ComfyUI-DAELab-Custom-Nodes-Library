@@ -81,10 +81,13 @@ export async function execute87(graph, stage, state, app, nativeQueue, localSess
         const workflow = graph.serialize();
         const executor = workflow.nodes.find(n => n.id === executorId);
         if (executor) { executor.widgets_values = [JSON.stringify(request)]; executor.widgets_values_named = {request_json: JSON.stringify(request)}; }
-        const queued = await queueBadge87(app, api, nativeQueue, graph, {output: promptForRequest(request, executorId), workflow}, stage);
+        const generation = stage === 'build' ? 'badge' : stage === 'studio' ? 'badge-studio' :
+            request.apply ? 'badge-local' : undefined;
+        const queued = await queueBadge87(app, api, nativeQueue, graph,
+            {output: promptForRequest(request, executorId), workflow}, generation);
         state.promptId = queued.prompt_id;
         state.message = badgeText("execution_87.text_005");
-        const history = await waitForNativeHistory(api, queued.prompt_id);
+        const history = await waitForNativeHistory(api, queued.prompt_id, {receipt:queued});
         if (history.status?.status_str === 'error') {
             const failure = history.status.messages?.find(([type]) => type === 'execution_error')?.[1];
             throw new Error(failure?.exception_message || badgeText("execution_87.text_008"));

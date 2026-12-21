@@ -252,8 +252,12 @@ class PartnerRuns:
         # may still be polling. Forward the same scope to both sets of runs.
         if self.partner is not None:
             if prompt_id is None:
-                for run in (*self.executor.runs, *self.draining.values()):
-                    self.interrupt(run.prompt_id)
+                with self.partner.queue.mutex:
+                    prompts = set(self.partner.active)
+                    prompts.update(run.prompt_id for run in (*self.executor.runs, *self.draining.values()))
+                    for key in prompts:
+                        if key is not None:
+                            self.interrupt(key)
                 return
             if self.partner.defer(prompt_id):
                 return

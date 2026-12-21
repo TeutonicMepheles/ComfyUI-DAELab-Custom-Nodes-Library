@@ -52,10 +52,12 @@ class PartnerRequests:
         # The queue mutex orders a user's interrupt against the first billable POST.
         with self.queue.mutex:
             run = self.active.get(prompt_id)
-            if run is None or not run.sending:
+            if run is None:
                 return False
+            # Dequeue precedes executor registration. Remember even an early
+            # stop so the POST guard cannot race a not-yet-visible native flag.
             run.requested = True
-            return True
+            return run.sending
 
     def install(self, client, current_prompt_id):
         original = client.sync_op_raw
@@ -72,6 +74,10 @@ class PartnerRequests:
             if method == 'POST' and (_IMAGE.fullmatch(path) or path in _VIDEO):
                 # While submission is outstanding, do not throw its only receipt away.
                 with self.queue.mutex:
+                    if run.requested and run.grouped and run.sending:
+                        # A late branch is still free to stop. Marking the whole
+                        # prompt interrupted here would terminate its paid siblings.
+                        raise self.runs.partner_interrupt('Partner branch stopped before submission')
                     if run.requested or self.runs.interrupted(prompt_id, lambda: False):
                         self._confirmed_stop(prompt_id)
                     run.sending = True

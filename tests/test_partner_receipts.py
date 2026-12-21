@@ -102,6 +102,24 @@ class PartnerReceiptTests(unittest.IsolatedAsyncioTestCase):
             await self.request('GET', IMAGE + '/receipt/status')
         self.assertEqual(self.calls[-1], ('PUT', IMAGE + '/receipt/cancel'))
 
+    async def test_native_stop_before_executor_registration_prevents_any_paid_post(self):
+        self.running.clear()
+        for prompt in ('owned', None):
+            with self.subTest(prompt=prompt):
+                self.hook.begin('owned', None)
+                self.runs.interrupt(prompt)
+                with self.assertRaises(Interrupted):
+                    await self.request('POST', IMAGE)
+                self.assertFalse(self.calls)
+                self.hook.end('owned')
+
+    async def test_dispatch_cannot_slip_between_defer_and_host_interrupt(self):
+        # The request may acquire the queue lock before the host flag is set.
+        self.assertFalse(self.hook.defer('owned'))
+        with self.assertRaises(Interrupted):
+            await self.request('POST', VIDEO)
+        self.assertFalse(self.calls)
+
     async def test_unowned_runs_and_pre_dispatch_interrupts_are_native(self):
         self.assertFalse(self.hook.install(self.client, self.current))
         self.runs.interrupt('owned')
@@ -132,6 +150,24 @@ class PartnerReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.hook.begin('owned', 'studio')
         await self.request('POST', '/proxy/minimax/v2/video_generation')
         self.hook.record_video.assert_called_with('studio', 'owned', 'comfy-minimax', 'second')
+
+    async def test_staggered_group_rejects_a_late_post_without_interrupting_the_billed_branch(self):
+        self.hook.begin('owned', None, 2)
+        self.resume.clear()
+        first = asyncio.create_task(self.request('POST', IMAGE))
+        await self.sending.wait()
+        self.runs.interrupt('owned')
+        try:
+            with self.assertRaises(Interrupted):
+                await self.request('POST', IMAGE)
+        finally:
+            self.resume.set()
+            await first
+        self.runs.executor.interrupt.assert_not_called()
+        self.status = {'status': 'COMPLETED'}
+        self.assertEqual(await self.request('GET', IMAGE + '/receipt/status'), self.status)
+        await self.request('GET', IMAGE + '/receipt')
+        self.assertEqual(self.calls, [('POST', IMAGE), ('GET', IMAGE + '/receipt/status'), ('GET', IMAGE + '/receipt')])
 
     async def test_group_does_not_kill_or_cancel_a_sibling_after_dispatch(self):
         self.hook.begin('owned', None, 2)
